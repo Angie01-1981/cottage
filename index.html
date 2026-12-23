@@ -27,7 +27,7 @@ small{opacity:.8}
 <button data-a="turnL">Turn left</button><button data-a="fwd">Forward</button><button data-a="turnR">Turn right</button>
 <button data-a="find">Find nearest</button><button data-a="back">Back</button><button data-a="act" class="s">Interact</button>
 <button data-a="stepL">Step left</button><button data-a="time">Time and date</button><button data-a="stepR">Step right</button>
-<button data-a="where">Where am I?</button><button data-a="music">Music on/off</button><button data-a="gifts">Gifts</button><button data-a="leave" class="s">Leave cottage</button><button data-a="chime" id="chimeBtn" hidden>Test the hourly chime</button>
+<button data-a="where">Where am I?</button><button data-a="music">Music on/off</button><button data-a="gifts">Gifts</button><button data-a="leave" class="s">Leave cottage</button><button data-a="chime" id="chimeBtn" hidden>Test the hourly chime</button><button data-a="santa" id="santaBtn" hidden>Test Santa's visit</button>
 </div>
 <small>Keyboard: arrow keys to walk (up/down forward and back, left/right to step sideways), Q and E to turn, Enter or Space to interact, F to find nearest, T for the time, M for music, Escape to leave the cottage. The clock on the south wall, west of the door, ticks and chimes the Westminster tune every hour. Interact at the front door for a sleigh ride, and Interact again during the ride to hop off early. Gifts twinkle softly under the tree.</small>
 </div>
@@ -101,7 +101,29 @@ const LM=[
 {a:40,b:64,x:-8,z:-30,ev:3,f:(p,k)=>CH[k%3].forEach(f=>tone(f,AC.currentTime,2.6,.25,p))},
 {a:62,b:72,x:0,z:-26,ev:.09,f:p=>burst(p,.25,1200,.04)}];
 const NAR=[[.5,'You climb into the sleigh and tuck a blanket around you. The bells jingle as the horse trots off through the snow.'],[7,'An owl hoots from the pines on your right.'],[15,'A church bell rings slowly, far off to your left.'],[27,'A frozen creek trickles beside you on the right.'],[41,'Carolers sing softly in the village on your left.'],[62,'Firelight and crackling ahead. Home is near.']];
-function leave(){if(R)endRide(true);master.gain.setTargetAtTime(0,AC.currentTime,.25);$('#bye').textContent='You have left the cottage and the sound is off. Press Return to the cottage whenever you like.';setTimeout(()=>{AC.suspend();$('#game').hidden=true;const s=$('#start');s.textContent='Return to the cottage';s.hidden=false;s.focus()},700)}
+let SV=false,SVID=0,SB=null,SBT=false;
+const santaSeen=()=>{try{return localStorage.getItem('cc_santa')===String(new Date().getFullYear())}catch(e){return false}};
+function loadSanta(){if(SBT||!AC)return;SBT=true;try{fetch('santa.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(b=>new Promise((ok,no)=>AC.decodeAudioData(b,ok,no))).then(buf=>{SB=buf}).catch(()=>{})}catch(e){}}
+function santaCheck(){loadSanta();const n=new Date();if(n.getMonth()===11&&n.getDate()===24&&!santaSeen())setTimeout(()=>{if(!SV&&!R)santaVisit()},5000)}
+function synthHo(d){for(let k=0;k<3;k++)lt(k*520,()=>{const t=AC.currentTime,o=AC.createOscillator(),f=AC.createBiquadFilter(),g=AC.createGain();o.type='sawtooth';o.frequency.setValueAtTime(135,t);o.frequency.linearRampToValueAtTime(100,t+.4);f.type='bandpass';f.frequency.value=650;f.Q.value=1.5;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35,t+.05);g.gain.exponentialRampToValueAtTime(.001,t+.42);o.connect(f);f.connect(g);g.connect(d);o.start(t);o.stop(t+.45)})}
+function santaVisit(){
+SV=true;const id=++SVID;
+const S=(t,f)=>setTimeout(()=>{if(id===SVID&&SV){try{f()}catch(e){say('Sound problem: '+e.message)}}},t*1000);
+const pB=mkPanner(-14,-16);pB.refDistance=6;pB.rolloffFactor=.8;
+const pR=mkPanner(-3,-2);pR.refDistance=3;pR.rolloffFactor=.6;
+const pS=mkPanner(0,-3.2);pS.refDistance=2;pS.rolloffFactor=.6;
+const bells=(t0,x0,z0,x1,z1,dur,v0,v1)=>{const n=Math.floor(dur/.26);for(let i=0;i<=n;i++)S(t0+i*.26,()=>{const f=i/n,v=v0+(v1-v0)*f;setPos(pB,x0+(x1-x0)*f,z0+(z1-z0)*f);for(let j=0;j<4;j++){const fr=2600+Math.random()*3200,s=AC.currentTime+Math.random()*.12;tone(fr,s,.45,.06*v,pB);tone(fr*2.4,s,.25,.03*v,pB)}})};
+const finish=()=>{SV=false;[pB,pR,pS].forEach(p=>{try{p.disconnect()}catch(e){}});say('The cottage is quiet and cozy again. Santa has come and gone. Merry Christmas!');draw()};
+const gift=()=>{if(!SH.includes(17))SH.push(17);saveH();if(!PRE){try{localStorage.setItem('cc_santa',String(new Date().getFullYear()))}catch(e){}}ITEMS[17].s(pShelf);say('You receive a silver sleigh bell from Santa! It has been placed on your keepsake shelf by the fireplace.');S(2,()=>say('Santa waves goodbye, and the sleigh bells fade away into the snowy night.'));bells(2,-2,-5,-16,-18,7,1,.2);S(10,finish)};
+say('Listen... sleigh bells are jingling, far away in the snowy night.');
+bells(0,-14,-16,-2,-5,8,.5,1);
+S(8.4,()=>say('The bells stop right above you. Heavy boots thump across the roof.'));
+for(let i=0;i<5;i++)S(8.6+i*.55,()=>{setPos(pR,-3+i*1.5,-2);gl(pR,95,45,.2,.4);burst(pR,.2,200,.08)});
+S(11.8,()=>say('Something rumbles down the chimney...'));
+S(11.9,()=>{gl(pFire,160,50,1.8,.22,'sawtooth');for(let i=0;i<10;i++)lt(i*120,()=>burst(pFire,.12+i*.015,250,.3))});
+S(14,()=>{gl(pFire,90,40,.35,.45);for(let i=0;i<16;i++)lt(i*50,()=>burst(pFire,.3,1500,.04));say('A puff of sparks, and there he is, standing by the fireplace!')});
+S(15.6,()=>{let vd=1.8;if(SB){const src=AC.createBufferSource();src.buffer=SB;src.connect(pS);src.start();vd=Math.min(SB.duration,12)}else synthHo(pS);say('Santa says: "Ho ho ho! Merry Christmas!"');S(vd+.8,()=>{say('Santa says: "What a cozy cottage you have! I left something special for you on the keepsake shelf."');S(3.5,gift)})})}
+function leave(){SV=false;SVID++;if(R)endRide(true);master.gain.setTargetAtTime(0,AC.currentTime,.25);$('#bye').textContent='You have left the cottage and the sound is off. Press Return to the cottage whenever you like.';setTimeout(()=>{AC.suspend();$('#game').hidden=true;const s=$('#start');s.textContent='Return to the cottage';s.hidden=false;s.focus()},700)}
 function rideMsg(){say('You are riding the sleigh. Listen to the sounds go by. Press Interact to hop off and return to the cottage.')}
 function startRide(){const t=AC.currentTime;R={t0:t,bus:AC.createGain(),nh:0,k:0,nodes:[],nar:NAR.slice()};R.bus.gain.value=0;R.bus.connect(AC.destination);R.bus.gain.setTargetAtTime(1,t,1);master.gain.setTargetAtTime(0,t,.6);R.sv={x:P.x,z:P.z,a:P.a};P.x=0;P.z=0;P.a=0;listener();R.pH=rpan(0,-2.5);
 const rn=(fq,q,v,type)=>{const s=noise(),f=AC.createBiquadFilter();f.type=type;f.frequency.value=fq;f.Q.value=q;const g=AC.createGain();g.gain.value=v;s.connect(f);f.connect(g);g.connect(R.bus);R.nodes.push(s)};
@@ -132,7 +154,8 @@ const ITEMS=[
 {n:'mischievous elf-in-a-box',d:'You crank the handle. A tinny tune plays, then boing! Out pops a giggling elf.',s:d=>{seq(d,[523.3,587.3,659.3,523.3,587.3,659.3],.2,.25,.05,'triangle');lt(1400,()=>gl(d,150,500,.35,.15,'triangle'));lt(1800,()=>{for(let i=0;i<4;i++)lt(i*90,()=>gl(d,700+i*60,900+i*60,.08,.05,'square'))})}},
 {n:'magic weather crystal',d:()=>Math.random()<.5?'The crystal hums. Soft snow is falling outside the windows.':'The crystal hums. Faint sleigh bells jingle far away, and they are getting closer.',s:d=>{tone(440,AC.currentTime,1.6,.09,d);tone(660,AC.currentTime,1.6,.06,d)}},
 {n:'mini snowball launcher',d:'You squeeze it. Poof! A harmless puff of indoor snow lands with a soft crunch.',s:d=>{burst(d,.25,600,.25);lt(300,()=>burst(d,.15,1800,.08));lt(420,()=>burst(d,.12,1500,.08))}},
-{n:'storybook of winter tales',d:()=>['The pages turn to a tale of a little fox who followed the stars home. By morning, the snow had sung her a lullaby.','You read a wish: may your days be warm and your friends near. Happy holidays, cozy traveler.','A tiny owl delivers one last present to a snowy cottage. The chimney smiles, and so does the night.'][Math.random()*3|0],s:d=>burst(d,.2,3000,.12)}
+{n:'storybook of winter tales',d:()=>['The pages turn to a tale of a little fox who followed the stars home. By morning, the snow had sung her a lullaby.','You read a wish: may your days be warm and your friends near. Happy holidays, cozy traveler.','A tiny owl delivers one last present to a snowy cottage. The chimney smiles, and so does the night.'][Math.random()*3|0],s:d=>burst(d,.2,3000,.12)},
+{n:'silver sleigh bell from Santa',d:'A silver sleigh bell tied with a red ribbon, a gift from Santa himself. It rings with a warm, tinkling chime.',s:d=>{for(let i=0;i<6;i++)lt(i*110,()=>{const f=2400+Math.random()*2600;tone(f,AC.currentTime,.9,.07,d);tone(f*2.4,AC.currentTime,.4,.03,d)});lt(700,()=>rbell(1318.5,AC.currentTime,.25,3,d))}}
 ];
 const itxt=it=>typeof it.d==='function'?it.d():it.d;
 function openHourly(g){HO.push(g.h);if(!SH.includes(g.item))SH.push(g.item);saveH();layoutGifts();const it=ITEMS[g.item];ping(pTree,1318);lt(500,()=>it.s(pTree));say('You unwrap a '+it.n+'! '+itxt(it)+' It joins your keepsake shelf by the fireplace.')}
@@ -152,14 +175,14 @@ function dirWord(o){let r=(Math.atan2(o.x-P.x,-(o.z-P.z))-P.a)*180/Math.PI;r=((r
 return a<20?'straight ahead':a>160?'directly behind you':a<70?'ahead and to your '+(r>0?'right':'left'):a<110?'to your '+(r>0?'right':'left'):'behind and to your '+(r>0?'right':'left')}
 function nearest(){let b=null,bd=1e9;all().forEach(o=>{const d=dist(o);if(d<bd){bd=d;b=o}});return[b,bd]}
 function near(){const[b,d]=nearest();return d<1.6?b:null}
-function move(s,side=0){if(R){rideMsg();return}const nx=P.x+Math.sin(P.a)*s+Math.cos(P.a)*side,nz=P.z-Math.cos(P.a)*s+Math.sin(P.a)*side;
+function move(s,side=0){if(SV)return;if(R){rideMsg();return}const nx=P.x+Math.sin(P.a)*s+Math.cos(P.a)*side,nz=P.z-Math.cos(P.a)*s+Math.sin(P.a)*side;
 if(nx<ROOM.x0||nx>ROOM.x1||nz<ROOM.z0||nz>ROOM.z1||(Math.hypot(nx,nz+4)<.8)){bump();say('Something blocks the way.');return}
 const before=near();P.x=nx;P.z=nz;step();listener();const n=near();if(n&&n!==before&&(!before||n.id!==before.id||n.id==='gift'))say('Near the '+n.name+'. Press Interact.');else if(!n)say('');draw()}
-function turn(d){if(R){rideMsg();return}P.a+=d*Math.PI/180;listener();const h=((Math.round(P.a*180/Math.PI)%360)+360)%360;say('Facing '+['north, toward the fireplace','northeast','east','southeast','south, toward the door','southwest','west','northwest'][Math.round(h/45)%8]);draw()}
-function find(){if(R){rideMsg();return}const[b,d]=nearest();say('Nearest: '+b.name+', '+d.toFixed(1)+' meters, '+dirWord(b)+'.');if(b.id!=='gift')ping(mkPanner(b.x,b.z),660)}
+function turn(d){if(SV)return;if(R){rideMsg();return}P.a+=d*Math.PI/180;listener();const h=((Math.round(P.a*180/Math.PI)%360)+360)%360;say('Facing '+['north, toward the fireplace','northeast','east','southeast','south, toward the door','southwest','west','northwest'][Math.round(h/45)%8]);draw()}
+function find(){if(SV)return;if(R){rideMsg();return}const[b,d]=nearest();say('Nearest: '+b.name+', '+d.toFixed(1)+' meters, '+dirWord(b)+'.');if(b.id!=='gift')ping(mkPanner(b.x,b.z),660)}
 function where(){say('You are in the middle of a snug cottage. '+O.map(o=>o.name+' '+dirWord(o)).join('; ')+'.')}
 function listGifts(){say(gifts.length?gifts.length+' unopened gift'+(gifts.length>1?'s':'')+' under the tree. Listen for the twinkles.':'No unopened gifts. A new one arrives tomorrow.')}
-function act(){if(R){endRide(true);return}const o=near();if(!o){say('Nothing close enough. Try Find nearest.');return}
+function act(){if(SV)return;if(R){endRide(true);return}const o=near();if(!o){say('Nothing close enough. Try Find nearest.');return}
 const t=AC.currentTime;
 if(o.id==='fire'){for(let i=0;i<14;i++)setTimeout(()=>burst(pFire,.3,1000,.05),i*50);say('You poke the logs. Sparks pop and the fire crackles warmly.')}
 else if(o.id==='tree'){ping(pTree,1046);say('You touch a glass ornament. It rings softly. The tree smells of fresh pine.')}
@@ -179,10 +202,10 @@ cx.clearRect(0,0,W,W);cx.strokeStyle=cs.getPropertyValue('--fg');cx.lineWidth=3;
 all().forEach(o=>cx.fillText(o.id==='gift'?'🎁':o.e,X(o.x),Z(o.z)));
 cx.save();cx.translate(X(P.x),Z(P.z));cx.rotate(P.a);cx.fillStyle='#d32f2f';cx.beginPath();cx.moveTo(0,-13);cx.lineTo(9,10);cx.lineTo(-9,10);cx.closePath();cx.fill();cx.restore()}
 // ---------- input ----------
-const A={chime:()=>{if(!PRE)return;chime(new Date().getHours());say('Playing the hourly chime. The Westminster tune plays first, then the hour bongs.')},leave,fwd:()=>move(.75),back:()=>move(-.75),stepL:()=>move(0,-.75),stepR:()=>move(0,.75),time:()=>say(timeText()),turnL:()=>turn(-30),turnR:()=>turn(30),act,find,where,gifts:listGifts,music:()=>{musicOn=!musicOn;say(musicOn?'Music on.':'Music off. Just the fire and the wind.')}};
+const A={santa:()=>{if(PRE&&!SV)santaVisit()},chime:()=>{if(!PRE)return;chime(new Date().getHours());say('Playing the hourly chime. The Westminster tune plays first, then the hour bongs.')},leave,fwd:()=>move(.75),back:()=>move(-.75),stepL:()=>move(0,-.75),stepR:()=>move(0,.75),time:()=>say(timeText()),turnL:()=>turn(-30),turnR:()=>turn(30),act,find,where,gifts:listGifts,music:()=>{musicOn=!musicOn;say(musicOn?'Music on.':'Music off. Just the fire and the wind.')}};
 addEventListener('error',e=>say('Error: '+e.message+(e.lineno?' (line '+e.lineno+')':'')));
 document.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>A[b.dataset.a]()));
-addEventListener('keydown',e=>{if(!AC)return;const k=e.key.toLowerCase(),m={escape:'leave',c:'chime',arrowup:'fwd',arrowdown:'back',arrowleft:'stepL',arrowright:'stepR',q:'turnL',e:'turnR',enter:'act',' ':'act',f:'find',m:'music',g:'gifts',t:'time'}[k];if(m){e.preventDefault();A[m]()}});
-$('#start').addEventListener('click',()=>{if(AC){AC.resume();master.gain.setTargetAtTime(.8,AC.currentTime,.3)}else initAudio();AC.resume();layoutGifts();$('#bye').textContent='';if(PRE)$('#chimeBtn').hidden=false;$('#start').hidden=true;$('#game').hidden=false;if(!window.GI)window.GI=setInterval(()=>{const b=gifts.length;layoutGifts();if(gifts.length>b&&!R){say('A new special gift has appeared under the tree!');ping(pTree,1760);draw()}},30000);listener();draw();
-const n=gifts.length;say('Welcome to your cottage. A fire crackles ahead of you, and the tree glows to the northeast. '+(n?n+' gift'+(n>1?'s are':' is')+' waiting under the tree.':'No new gifts today.'))});
+addEventListener('keydown',e=>{if(!AC)return;const k=e.key.toLowerCase(),m={escape:'leave',c:'chime',v:'santa',arrowup:'fwd',arrowdown:'back',arrowleft:'stepL',arrowright:'stepR',q:'turnL',e:'turnR',enter:'act',' ':'act',f:'find',m:'music',g:'gifts',t:'time'}[k];if(m){e.preventDefault();A[m]()}});
+$('#start').addEventListener('click',()=>{if(AC){AC.resume();master.gain.setTargetAtTime(.8,AC.currentTime,.3)}else initAudio();AC.resume();layoutGifts();$('#bye').textContent='';if(PRE){$('#chimeBtn').hidden=false;$('#santaBtn').hidden=false}$('#start').hidden=true;$('#game').hidden=false;if(!window.GI)window.GI=setInterval(()=>{const b=gifts.length;layoutGifts();if(gifts.length>b&&!R){say('A new special gift has appeared under the tree!');ping(pTree,1760);draw()}},30000);listener();draw();
+const n=gifts.length;say('Welcome to your cottage. A fire crackles ahead of you, and the tree glows to the northeast. '+(n?n+' gift'+(n>1?'s are':' is')+' waiting under the tree.':'No new gifts today.'));santaCheck()});
 </script></body></html>
