@@ -9,13 +9,14 @@
 html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,system-ui,sans-serif}
 main{max-width:480px;margin:0 auto;padding:12px}
 h1{font-size:1.3rem;margin:4px 0 8px}
-canvas{width:100%;max-width:480px;display:block;margin:8px auto;background:var(--card);border-radius:12px}
+canvas{width:100%;max-width:min(100%,78vh,1000px);display:block;margin:8px auto;background:var(--card);border-radius:12px}
 #say{min-height:3.2em;background:var(--card);border-radius:10px;padding:10px;font-size:1.05rem}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 button{font-size:1.05rem;padding:14px 6px;border:0;border-radius:12px;background:var(--btn);color:var(--btnfg)}
 button.s{background:var(--acc);color:#fff}
 #start{width:100%;font-size:1.2rem}
 small{opacity:.8}
+@media (min-width:700px){main{max-width:1000px}button{font-size:1.35rem;padding:20px 8px}#say{font-size:1.4rem}small{font-size:1.1rem}h1{font-size:1.8rem}}
 :root.hc{--bg:#000;--fg:#fff;--card:#111;--acc:#ffd400;--btn:#ffd400;--btnfg:#000}
 .hc button{font-weight:700;border:3px solid #fff;font-size:1.2rem}
 .hc button.s{color:#000}
@@ -207,7 +208,9 @@ const REDUCE=(()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').mat
 const nowT=()=>(typeof performance!=='undefined'?performance.now():Date.now())/1000;
 function setSP(n){SP=n;SPT=nowT()}
 function applyHC(){try{document.documentElement.classList.toggle('hc',HC)}catch(e){}const b=$('#hcBtn');if(b){b.textContent='High contrast: '+(HC?'on':'off');b.setAttribute('aria-pressed',HC?'true':'false')}}
-const cv=$('#map'),cx=cv.getContext('2d');
+const cv=$('#map'),cx=cv.getContext('2d'),LW=480;
+function fit(){try{const css=cv.clientWidth||LW,px=Math.round(css*Math.min(window.devicePixelRatio||1,2));if(px>0&&cv.width!==px){cv.width=px;cv.height=px}}catch(e){}}
+const setK=()=>{const k=cv.width/LW;cx.setTransform(k,0,0,k,0,0)};
 const PAL=()=>HC?{bg:'#000',tree:'#00e676',trunk:'#fff',gift:['#ff2bd6','#00e5ff','#ffd400'],door:'#00e5ff',chair:'#ff5252',box:'#ff9100',fire:'#ffd400',fire2:'#ff6d00',me:'#ffd400',meLine:'#000'}:{bg:'#14233a',tree:'#2e7d32',trunk:'#6d4c41',gift:['#e53935','#1e88e5','#fdd835','#8e24aa'],door:'#6d4328',chair:'#a33a3a',box:'#c28a4a',fire:'#ffb300',fire2:'#ff5722',me:'#e53935',meLine:'#fff'};
 function rr(x,y,w,h,r){cx.beginPath();cx.moveTo(x+r,y);cx.arcTo(x+w,y,x+w,y+h,r);cx.arcTo(x+w,y+h,x,y+h,r);cx.arcTo(x,y+h,x,y,r);cx.arcTo(x,y,x+w,y,r);cx.closePath()}
 function star5(x,y,r,fill){cx.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,d=i%2?r*.45:r;cx.lineTo(x+Math.cos(a)*d,y+Math.sin(a)*d)}cx.closePath();cx.fillStyle=fill;cx.fill()}
@@ -240,7 +243,7 @@ for(let t=0;t<3;t++){const b=-8-t*22,w=34-t*7;cx.beginPath();cx.moveTo(-w,b);cx.
 function drawCottage(x,y){cx.save();cx.translate(x,y);cx.lineJoin='round';cx.lineWidth=HC?4:2;cx.strokeStyle=HC?'#fff':'#3a2417';cx.fillStyle=HC?'#000':'#8a5c38';cx.fillRect(-60,-70,120,70);cx.strokeRect(-60,-70,120,70);
 cx.fillStyle=HC?'#d32f2f':'#a33a3a';cx.beginPath();cx.moveTo(-72,-70);cx.lineTo(72,-70);cx.lineTo(0,-120);cx.closePath();cx.fill();cx.stroke();
 cx.fillStyle='#ffd54f';cx.fillRect(-45,-55,26,26);cx.fillRect(19,-55,26,26);cx.fillStyle=HC?'#00e5ff':'#5d3b22';cx.fillRect(-9,-40,18,40);cx.restore()}
-function drawRide(){const T=nowT(),W=cv.width,e=(typeof AC!=='undefined'&&AC&&R?AC.currentTime-R.t0:0),h=HC;
+function drawRide(){setK();const T=nowT(),W=LW,e=(typeof AC!=='undefined'&&AC&&R?AC.currentTime-R.t0:0),h=HC;
 const g=cx.createLinearGradient(0,0,0,W);g.addColorStop(0,h?'#000':'#0b1530');g.addColorStop(1,h?'#000':'#2c4a80');cx.fillStyle=g;cx.fillRect(0,0,W,W);
 for(let i=0;i<40;i++){const sx=(i*127.1)%W,sy=(i*71.7)%(W*.5);cx.fillStyle='rgba(255,255,255,'+(.4+.6*Math.abs(Math.sin(T*1.5+i)))+')';cx.fillRect(sx,sy,h?3:2,h?3:2)}
 cx.fillStyle=h?'#fff':'#fff3c4';cx.beginPath();cx.arc(W*.8,W*.17,h?30:26,0,6.3);cx.fill();
@@ -260,7 +263,7 @@ cx.fillStyle='rgba(30,30,30,.45)';cx.beginPath();cx.arc(X(0)+Math.sin(T*3)*6,Z(-
 if(SP==='santa'||(SP==='leave'&&ph<1.5)){drawSanta(X(0),Z(-2.9),.95);
 if(SP==='santa'){cx.fillStyle='#fff';cx.strokeStyle=HC?'#000':'#999';cx.lineWidth=2;rr(W/2-135,Z(-1.7),270,36,12);cx.fill();cx.stroke();cx.beginPath();cx.moveTo(W/2-8,Z(-1.7));cx.lineTo(W/2,Z(-1.7)-10);cx.lineTo(W/2+8,Z(-1.7));cx.fillStyle='#fff';cx.fill();txt('Ho ho ho! Merry Christmas!',W/2,Z(-1.7)+18,HC?15:14,'#b71c1c','#fff')}}}
 function draw(){if(R){drawRide();return}
-const T=nowT(),W=cv.width,S=W/11,ox=W/2,oz=W/2,X=x=>ox+x*S,Z=z=>oz+z*S,p=PAL();
+setK();const T=nowT(),W=LW,S=W/11,ox=W/2,oz=W/2,X=x=>ox+x*S,Z=z=>oz+z*S,p=PAL();
 cx.clearRect(0,0,W,W);cx.fillStyle=p.bg;cx.fillRect(0,0,W,W);
 if(!HC){const g=cx.createLinearGradient(0,0,0,W);g.addColorStop(0,'#0d1b33');g.addColorStop(1,'#243b63');cx.fillStyle=g;cx.fillRect(0,0,W,W)}
 snow(T,0,0,W,W,70,35);
@@ -299,6 +302,6 @@ const A={hc:()=>{HC=!HC;try{localStorage.setItem('cc_hc',HC?'1':'0')}catch(e){}a
 addEventListener('error',e=>say('Error: '+e.message+(e.lineno?' (line '+e.lineno+')':'')));
 document.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>A[b.dataset.a]()));
 addEventListener('keydown',e=>{if(!AC)return;const k=e.key.toLowerCase(),m={escape:'leave',c:'chime',v:'santa',h:'hc',arrowup:'fwd',arrowdown:'back',arrowleft:'stepL',arrowright:'stepR',q:'turnL',e:'turnR',enter:'act',' ':'act',f:'find',m:'music',g:'gifts',t:'time'}[k];if(m){e.preventDefault();A[m]()}});
-$('#start').addEventListener('click',()=>{if(AC){AC.resume();master.gain.setTargetAtTime(.8,AC.currentTime,.3)}else initAudio();AC.resume();layoutGifts();$('#bye').textContent='';applyHC();if(!REDUCE&&window.requestAnimationFrame&&!window.VL){window.VL=1;requestAnimationFrame(loop)}if(PRE){$('#chimeBtn').hidden=false;$('#santaBtn').hidden=false}$('#start').hidden=true;$('#game').hidden=false;if(!window.GI)window.GI=setInterval(()=>{const b=gifts.length;layoutGifts();if(gifts.length>b&&!R){say('A new special gift has appeared under the tree!');ping(pTree,1760);draw()}},30000);listener();draw();
+$('#start').addEventListener('click',()=>{if(AC){AC.resume();master.gain.setTargetAtTime(.8,AC.currentTime,.3)}else initAudio();AC.resume();layoutGifts();$('#bye').textContent='';applyHC();if(!REDUCE&&window.requestAnimationFrame&&!window.VL){window.VL=1;requestAnimationFrame(loop)}if(PRE){$('#chimeBtn').hidden=false;$('#santaBtn').hidden=false}$('#start').hidden=true;$('#game').hidden=false;if(!window.GI)window.GI=setInterval(()=>{const b=gifts.length;layoutGifts();if(gifts.length>b&&!R){say('A new special gift has appeared under the tree!');ping(pTree,1760);draw()}},30000);fit();if(!window.RZ){window.RZ=1;addEventListener('resize',()=>{fit();draw()})}listener();draw();
 const n=gifts.length;say('Welcome to your cottage. A fire crackles ahead of you, and the tree glows to the northeast. '+(n?n+' gift'+(n>1?'s are':' is')+' waiting under the tree.':'No new gifts today.'));santaCheck()});
 </script></body></html>
