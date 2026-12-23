@@ -27,7 +27,7 @@ small{opacity:.8}
 <button data-a="turnL">Turn left</button><button data-a="fwd">Forward</button><button data-a="turnR">Turn right</button>
 <button data-a="find">Find nearest</button><button data-a="back">Back</button><button data-a="act" class="s">Interact</button>
 <button data-a="stepL">Step left</button><button data-a="time">Time and date</button><button data-a="stepR">Step right</button>
-<button data-a="where">Where am I?</button><button data-a="music">Music on/off</button><button data-a="gifts">Gifts</button><button data-a="leave" class="s">Leave cottage</button>
+<button data-a="where">Where am I?</button><button data-a="music">Music on/off</button><button data-a="gifts">Gifts</button><button data-a="leave" class="s">Leave cottage</button><button data-a="chime" id="chimeBtn" hidden>Test the hourly chime</button>
 </div>
 <small>Keyboard: arrow keys to walk (up/down forward and back, left/right to step sideways), Q and E to turn, Enter or Space to interact, F to find nearest, T for the time, M for music, Escape to leave the cottage. The clock on the south wall, west of the door, ticks and chimes the Westminster tune every hour. Interact at the front door for a sleigh ride, and Interact again during the ride to hop off early. Gifts twinkle softly under the tree.</small>
 </div>
@@ -179,10 +179,10 @@ cx.clearRect(0,0,W,W);cx.strokeStyle=cs.getPropertyValue('--fg');cx.lineWidth=3;
 all().forEach(o=>cx.fillText(o.id==='gift'?'🎁':o.e,X(o.x),Z(o.z)));
 cx.save();cx.translate(X(P.x),Z(P.z));cx.rotate(P.a);cx.fillStyle='#d32f2f';cx.beginPath();cx.moveTo(0,-13);cx.lineTo(9,10);cx.lineTo(-9,10);cx.closePath();cx.fill();cx.restore()}
 // ---------- input ----------
-const A={leave,fwd:()=>move(.75),back:()=>move(-.75),stepL:()=>move(0,-.75),stepR:()=>move(0,.75),time:()=>say(timeText()),turnL:()=>turn(-30),turnR:()=>turn(30),act,find,where,gifts:listGifts,music:()=>{musicOn=!musicOn;say(musicOn?'Music on.':'Music off. Just the fire and the wind.')}};
+const A={chime:()=>{if(!PRE)return;chime(new Date().getHours());say('Playing the hourly chime. The Westminster tune plays first, then the hour bongs.')},leave,fwd:()=>move(.75),back:()=>move(-.75),stepL:()=>move(0,-.75),stepR:()=>move(0,.75),time:()=>say(timeText()),turnL:()=>turn(-30),turnR:()=>turn(30),act,find,where,gifts:listGifts,music:()=>{musicOn=!musicOn;say(musicOn?'Music on.':'Music off. Just the fire and the wind.')}};
 addEventListener('error',e=>say('Error: '+e.message+(e.lineno?' (line '+e.lineno+')':'')));
 document.querySelectorAll('[data-a]').forEach(b=>b.addEventListener('click',()=>A[b.dataset.a]()));
-addEventListener('keydown',e=>{if(!AC)return;const k=e.key.toLowerCase(),m={escape:'leave',arrowup:'fwd',arrowdown:'back',arrowleft:'stepL',arrowright:'stepR',q:'turnL',e:'turnR',enter:'act',' ':'act',f:'find',m:'music',g:'gifts',t:'time'}[k];if(m){e.preventDefault();A[m]()}});
-$('#start').addEventListener('click',()=>{if(AC){AC.resume();master.gain.setTargetAtTime(.8,AC.currentTime,.3)}else initAudio();AC.resume();layoutGifts();$('#bye').textContent='';$('#start').hidden=true;$('#game').hidden=false;if(!window.GI)window.GI=setInterval(()=>{const b=gifts.length;layoutGifts();if(gifts.length>b&&!R){say('A new special gift has appeared under the tree!');ping(pTree,1760);draw()}},30000);listener();draw();
+addEventListener('keydown',e=>{if(!AC)return;const k=e.key.toLowerCase(),m={escape:'leave',c:'chime',arrowup:'fwd',arrowdown:'back',arrowleft:'stepL',arrowright:'stepR',q:'turnL',e:'turnR',enter:'act',' ':'act',f:'find',m:'music',g:'gifts',t:'time'}[k];if(m){e.preventDefault();A[m]()}});
+$('#start').addEventListener('click',()=>{if(AC){AC.resume();master.gain.setTargetAtTime(.8,AC.currentTime,.3)}else initAudio();AC.resume();layoutGifts();$('#bye').textContent='';if(PRE)$('#chimeBtn').hidden=false;$('#start').hidden=true;$('#game').hidden=false;if(!window.GI)window.GI=setInterval(()=>{const b=gifts.length;layoutGifts();if(gifts.length>b&&!R){say('A new special gift has appeared under the tree!');ping(pTree,1760);draw()}},30000);listener();draw();
 const n=gifts.length;say('Welcome to your cottage. A fire crackles ahead of you, and the tree glows to the northeast. '+(n?n+' gift'+(n>1?'s are':' is')+' waiting under the tree.':'No new gifts today.'))});
 </script></body></html>
