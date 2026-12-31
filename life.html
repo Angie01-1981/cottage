@@ -1,0 +1,1355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cedar Bend life simulator</title>
+<meta name="claude:search" content="Cedar Bend is a menu-driven audio life simulator that starts in a small modern river town. The player works as a gas station cashier, pump attendant, taxi or rideshare driver, buys a car and travels by highway, plane or train to Twin Falls, Salt Lake City, Denver, Omaha and Chicago, fishes from a dock, shops, saves money at a bank, cooks, eats, sleeps and pays rent. Made for screen readers, keyboard and touch, with generated spatial sound and an illustrated scene of each place. Also called an audio game, life sim or town sim.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#17120f);--ink:light-dark(#1b1512,#fff6ee);--btn:light-dark(#f3e6da,#33271f);--red:light-dark(#b3261e,#ff8a78)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Overpass,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+#pic svg{display:block;width:100%;height:clamp(170px,34vh,330px)}
+main{max-width:760px;margin:auto;padding:16px 16px 48px}
+h1{font-size:32px;line-height:1.05;font-weight:800;margin:0 0 4px}
+h2{font-size:20px;line-height:1.4;font-weight:600;margin:12px 0;outline-offset:4px;overflow-wrap:anywhere}
+p{margin:0}#stat{font-weight:600}#kbl{margin-top:20px}#kb{margin-bottom:4px;caret-color:transparent}#kbd{font-size:14px}button.cur{outline:3px solid var(--red);outline-offset:2px}#note{min-height:1.5em;color:var(--red);font-weight:600;margin-bottom:10px}
+button{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;min-height:50px;margin:0 0 8px;padding:10px 16px;border:0;border-radius:8px;background:var(--btn);color:var(--ink);font-family:inherit;font-size:17px;font-weight:600;line-height:1.3;text-align:start;cursor:pointer}
+button.q{background:#b3261e;color:#fff}button small{font-size:14px;font-weight:400;flex:none}
+:focus-visible,h2:focus{outline:3px solid var(--red);outline-offset:2px}
+label{display:block;font-weight:600;margin-bottom:4px}
+input,textarea{width:100%;font-family:inherit;font-size:16px;line-height:1.4;padding:12px;margin-bottom:12px;border:2px solid var(--ink);border-radius:8px;background:var(--bg);color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="pic" aria-hidden="true"></div>
+<main id="game" role="application" aria-label="Cedar Bend">
+<h1 id="place">Cedar Bend</h1>
+<p id="stat"></p>
+<h2 id="msg" tabindex="-1">A small-town life, one day at a time.</h2>
+<h2 id="msg2" tabindex="-1" hidden></h2>
+<p id="note" aria-live="assertive" aria-atomic="true"></p>
+<div id="form"></div>
+<div id="menu"></div>
+<label for="kb" id="kbl">Bluetooth keyboard box</label>
+<input id="kb" type="text" inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-describedby="kbd">
+<p id="kbd">To play with a keyboard on a phone, double tap this box, then use the arrow keys and Enter.</p>
+</main>
+<script>
+{
+// ---------- helpers ----------
+const $=i=>document.getElementById(i), R=(a,b)=>a+Math.random()*(b-a), pick=a=>a[Math.floor(Math.random()*a.length)];
+const cents=c=>'$'+(c/100).toFixed(2), clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const KEY='cedarbend.save.v1', PREF='cedarbend.prefs.v1';
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}}};
+const prefs=Object.assign({sfx:8,amb:4},store.get(PREF)||{});
+
+// ---------- game state. Money is kept in cents, time in minutes since day 1 midnight ----------
+const extras=()=>({fridge:{food:{},fish:[]},pantry:{food:{}},ice:0,mat:{},clothes:[],wear:{},things:[],lot:null,stage:0,inHouse:false,rec:[],gid:Math.random().toString(36).slice(2),at:0});
+const fresh=name=>({v:1,name,place:'home',t:8*60,cash:4000,energy:100,hunger:20,food:{apple:2,sandwich:1},fish:[],meals:0,rent:0,rentDay:8,shifts:0,caught:0,bank:0,auto:false,news:[],car:null,carAt:'bend',home:'bend',loc:'bend',...extras()});
+let S=null;
+const FOOD={ // hunger relief, energy lift, price
+ apple:{n:'apple',p:'apples',h:12,e:0,c:100,snd:'crunch'},
+ sandwich:{n:'sandwich',p:'sandwiches',h:35,e:5,c:500,snd:'chew'},
+ eggs:{n:'box of eggs',p:'boxes of eggs',cook:1,c:300},
+ coffee:{n:'coffee',p:'coffees',h:3,e:20,c:200,snd:'sip'},
+ milk:{n:'bottle of milk',p:'bottles of milk',h:15,e:3,c:250,snd:'sip'}};
+const rentNow=()=>S.inHouse?0:CITIES[S.home].rent;
+const homeWord=()=>S.inHouse?'house':'apartment';
+const day=()=>Math.floor(S.t/1440)+1, hour=()=>Math.floor(S.t%1440/60);
+const night=()=>S&&(hour()>=20||hour()<6);
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const clock=()=>{const h=hour(),m=S.t%60;return (h%12||12)+':'+String(m).padStart(2,'0')+(h<12?' AM':' PM')};
+const count=(n,a,b)=>n+' '+(n===1?a:b);
+function pass(min){
+  S.t+=min;S.hunger=clamp(S.hunger+min/60*4,0,100);
+  while(day()>=S.rentDay){S.rent+=rentNow();S.rentDay+=7;autopay(true)}
+}
+// Pays rent from the bank. News waits in the save until the next place message, so it is never missed.
+function autopay(tellShort){
+  if(!S.auto||!S.rent)return false;
+  if(S.bank>=S.rent){S.bank-=S.rent;S.news.push(`Autopay paid your rent, ${cents(S.rent)}. You have ${cents(S.bank)} left in the bank.`);S.rent=0;return true}
+  if(tellShort)S.news.push(`Autopay could not pay your rent of ${cents(S.rent)}, because you only have ${cents(S.bank)} in the bank. It will try again when you make a deposit.`);
+  return false;
+}
+const upgrade=d=>Object.assign(d,{bank:Number.isFinite(d.bank)?d.bank:0,auto:d.auto===true,car:Object.hasOwn(CARS,d.car||'')?d.car:null
+  ,home:Object.hasOwn(CITIES,d.home||'')?d.home:'bend',loc:Object.hasOwn(CITIES,d.loc||'')?d.loc:'bend',carAt:Object.hasOwn(CITIES,d.carAt||'')?d.carAt:CITIES[d.place]?d.place:'bend',news:Array.isArray(d.news)?d.news.filter(x=>typeof x==='string'):[]});
+function tidy(d){ // fills in anything an older save does not have, and drops anything odd
+  const n=(v,m=99999)=>Number.isFinite(v)?clamp(Math.floor(v),0,m):0,nums=(o,K)=>Object.fromEntries(Object.keys(K).filter(k=>o&&n(o[k])).map(k=>[k,n(o[k])])),list=(a,K)=>Array.isArray(a)?[...new Set(a.filter(k=>typeof k==='string'&&Object.hasOwn(K,k)))]:[];
+  const e=Object.assign(extras(),Object.fromEntries(Object.keys(extras()).filter(k=>d[k]!=null).map(k=>[k,d[k]])));
+  d.food=nums(d.food,FOOD);d.fridge={food:nums(e.fridge.food,FOOD),fish:Array.isArray(e.fridge.fish)?e.fridge.fish.filter(f=>f&&typeof f.n==='string'&&Number.isFinite(f.lb)&&Number.isFinite(f.c)):[]};
+  d.pantry={food:nums(e.pantry.food,FOOD)};for(const k in d.fridge.food)if(SHELF.has(k)){d.pantry.food[k]=(d.pantry.food[k]||0)+d.fridge.food[k];delete d.fridge.food[k]}
+  d.ice=n(e.ice);d.mat=nums(e.mat,MAT);d.clothes=list(e.clothes,WEAR);d.things=list(e.things,THINGS);d.wear={};for(const k of d.clothes)if(Object.values(e.wear||{}).includes(k))d.wear[WEAR[k].s]=k;
+  d.lot=Object.hasOwn(CITIES,e.lot||'')?e.lot:null;d.stage=d.lot?n(e.stage,STAGES.length):0;d.inHouse=e.inHouse===true&&d.lot===d.home&&d.stage===STAGES.length;
+  d.rec=Array.isArray(e.rec)?e.rec.filter(x=>x&&typeof x.n==='string'&&typeof x.k==='string').slice(0,60):[];
+  if(d.place==='caves')d.loc='twin';if(d.place==='beach'||d.place==='pigeon')d.loc='brag';if(d.place==='lot'){if(d.lot)d.loc=d.lot;else d.place='home'}
+  return d;
+}
+function valid(d){
+  if(!d||d.v!==1||typeof d.name!=='string'||!Object.hasOwn(PLACES,d.place)||!Array.isArray(d.fish)||!d.food||typeof d.food!=='object')return false;
+  if(!['t','cash','energy','hunger','meals','rent','rentDay'].every(k=>Number.isFinite(d[k])))return false;
+  return d.fish.every(f=>f&&typeof f.n==='string'&&Number.isFinite(f.lb)&&Number.isFinite(f.c));
+}
+
+// ---------- sound: everything is generated, nothing is downloaded ----------
+let ctx=null,master,sfx,amb,rev,noiseBuf,skipping=false;
+function audio(){
+  try{
+    if(navigator.audioSession)navigator.audioSession.type='playback';
+    if(!ctx){ctx=new (window.AudioContext||window.webkitAudioContext)();rig()}
+    if(ctx.state!=='running')ctx.resume().catch(()=>{});
+  }catch(e){}
+}
+function rig(){
+  master=ctx.createDynamicsCompressor();master.threshold.value=-10;master.ratio.value=6;master.connect(ctx.destination);
+  noiseBuf=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate);
+  const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  rev=ctx.createConvolver();rev.buffer=echoOf(.5,4);echoNow='room';const rg=ctx.createGain();rg.gain.value=.25;rev.connect(rg);rg.connect(master);
+  newBus();amb=ctx.createGain();amb.gain.value=prefs.amb/10;ambLP=ctx.createBiquadFilter();ambLP.type='lowpass';ambLP.frequency.value=18000;amb.connect(ambLP);ambLP.connect(master);
+  ambWet=ctx.createGain();ambWet.gain.value=0;ambLP.connect(ambWet);ambWet.connect(rev);makeCrowd();
+}
+let echoNow='',caveEcho=null,roomEcho=null;
+function echoOf(sec,curve){const ir=ctx.createBuffer(2,Math.floor(ctx.sampleRate*sec),ctx.sampleRate);for(let c=0;c<2;c++){const b=ir.getChannelData(c);let y=0;for(let i=0;i<b.length;i++){const x=i/b.length;y+=((Math.random()*2-1)-y)*(1-.75*x);b[i]=y*(1-x)**curve}}return ir}
+function setEcho(cave){if(!ctx||(echoNow==='cave')===cave)return;echoNow=cave?'cave':'room';rev.buffer=cave?(caveEcho||=echoOf(2.8,3)):(roomEcho||=echoOf(.5,4))}
+function setRoom(v){room=v;if(ctx){wet.gain.setTargetAtTime(v,ctx.currentTime,.4);ambWet.gain.setTargetAtTime(v,ctx.currentTime,.4)}}
+let wet=null,room=0,ambLP,ambWet;
+function newBus(){
+  if(sfx)sfx.disconnect();
+  sfx=ctx.createGain();sfx.gain.value=prefs.sfx/10;sfx.connect(master);
+  wet=ctx.createGain();wet.gain.value=room;sfx.connect(wet);wet.connect(rev);
+}
+function env(g,t,a,dur,v){g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(v,t+a);g.gain.setValueAtTime(v,Math.max(t+a,t+dur*.35));g.gain.exponentialRampToValueAtTime(0.0001,t+dur)}
+function out(src,g,pan,pan2,t,dur,bus){
+  const p=ctx.createStereoPanner?ctx.createStereoPanner():ctx.createGain();
+  if(p.pan){p.pan.setValueAtTime(pan||0,t);if(pan2!=null)p.pan.linearRampToValueAtTime(pan2,t+dur)}
+  src.connect(g);g.connect(p);p.connect(bus||sfx);
+}
+// filtered noise
+function N(at,dur,o){
+  if(!ctx||skipping)return;const t=ctx.currentTime+at,s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
+  s.buffer=noiseBuf;s.loop=true;f.type=o.k||'bandpass';f.Q.value=o.q||.8;f.frequency.setValueAtTime(o.f,t);
+  if(o.m)f.frequency.linearRampToValueAtTime(o.m,t+dur*.45);if(o.f2)f.frequency.linearRampToValueAtTime(o.f2,t+dur);
+  env(g,t,o.a||.008,dur,o.g||.3);s.connect(f);out(f,g,o.p,o.p2,t,dur,o.bus);s.start(t,Math.random()*2);s.stop(t+dur+.02);
+}
+// tone
+function T(at,dur,o){
+  if(!ctx||skipping)return;const t=ctx.currentTime+at,s=ctx.createOscillator(),g=ctx.createGain();
+  s.type=o.k||'sine';s.frequency.setValueAtTime(o.f,t);if(o.f2)s.frequency.exponentialRampToValueAtTime(o.f2,t+(o.ft||dur));
+  env(g,t,o.a||.006,dur,o.g||.2);let e=s;if(o.lp){e=ctx.createBiquadFilter();e.type='lowpass';e.frequency.value=o.lp;s.connect(e)}
+  out(e,g,o.p,o.p2,t,dur,o.bus);s.start(t);s.stop(t+dur+.02);
+}
+const splash=(at,g,p,bus)=>{N(at,.5,{k:'lowpass',f:2600,f2:500,g,p,a:.015,bus});N(at+.03,.35,{f:3800,f2:1800,g:g*.4,p,a:.03,bus});for(let i=0;i<5;i++){const f=R(500,1100);T(at+R(.08,.5),.06,{f,f2:f*1.6,g:g*.18,p,bus})}};
+const bell=(at,f,g,p)=>{T(at,1,{f,g,p});T(at,.6,{f:f*2.76,g:g*.35,p});T(at,.3,{f:f*5.4,g:g*.12,p})};
+const FX={
+  step(at,kind,side){const p=side?.12:-.12,shoe=S?.wear?.shoes;
+    if(shoe==='boots'){N(at,.13,{k:'lowpass',f:330,g:1.3,p,a:.01})}if(shoe==='heels'&&kind!=='gravel'){N(at,.035,{f:2300,q:3,g:.9,p,a:.003});T(at,.05,{f:430,f2:270,g:.1,p})}if(shoe==='sandals'){N(at+.09,.05,{f:1400,q:1.5,g:.5,p})}if(shoe==='sneakers'&&kind!=='gravel'&&Math.random()<.2)T(at+.05,.07,{f:1500,f2:2100,g:.015,p});if(S?.wear?.coat==='raincoat')N(at+.05,.14,{k:'highpass',f:3200,g:.04,p,a:.04});
+    if(kind==='wood'){T(at,.13,{f:150,f2:85,g:.3,p,a:.01});N(at,.09,{k:'lowpass',f:700,g:.8,p,a:.01});N(at+.09,.07,{k:'lowpass',f:1100,g:.14,p,a:.012})}
+    else if(kind==='sand'){N(at,.2,{k:'lowpass',f:900,g:.7,p,a:.05});N(at+.06,.18,{f:2700,q:.6,g:.2,p,a:.05})}
+    else if(kind==='rock'){N(at,.09,{k:'lowpass',f:800,g:1.5,p,a:.008});T(at,.06,{f:310,f2:220,g:.1,p});N(at+.07,.1,{f:2400,q:1.2,g:.22,p,a:.02});if(Math.random()<.35)for(let i=0;i<3;i++)N(at+R(.15,.45),.03,{f:R(2200,4200),q:4,g:.25,p:p+R(-.3,.3)})}
+    else if(kind==='gravel'){for(let i=0;i<7;i++)N(at+R(0,.16),.05,{f:R(1500,4200),q:1.5,g:R(.25,.6),p,a:.006})}
+    else{N(at,.1,{k:'lowpass',f:520,g:1.9,p,a:.012});N(at+.08,.11,{f:1900,q:.6,g:.2,p,a:.03})}},
+  door(at=0){N(at,.06,{f:1700,q:3,g:.3});T(at+.12,.35,{k:'sawtooth',f:190,f2:260,g:.025,lp:900});N(at+.55,.16,{k:'lowpass',f:420,g:.7});T(at+.55,.15,{f:95,f2:60,g:.4})},
+  shopbell(at=0){bell(at,1318,.13,-.5);bell(at+.16,1568,.11,-.5)},
+  scan(at=0){T(at,.11,{k:'square',f:1960,g:.13,lp:4000})},
+  till(at=0){bell(at,1760,.16);N(at+.08,.22,{k:'lowpass',f:900,g:.4});FX.coins(at+.25)},
+  coins(at=0){for(let i=0;i<6;i++){const f=R(3200,5600);T(at+i*.055+R(0,.03),.16,{f,g:.045,p:R(-.2,.2)});T(at+i*.055,.1,{f:f*1.47,g:.02})}},
+  card(at=0){T(at,.09,{f:880,g:.12});T(at+.7,.1,{f:1047,g:.12});T(at+.84,.2,{f:1397,g:.12})},
+  wrong(at=0){T(at,.16,{k:'triangle',f:311,g:.2});T(at+.18,.3,{k:'triangle',f:233,g:.2})},
+  good(at=0){T(at,.14,{k:'triangle',f:659,g:.16});T(at+.12,.28,{k:'triangle',f:988,g:.16})},
+  car(at,arrive,p0,p1,g=1,bus){const d=2.6;[1,2,3].forEach(h=>T(at,d,{k:'sawtooth',f:(arrive?62:34)*h,f2:(arrive?30:85)*h,g:.13*g/h,lp:380,p:p0,p2:p1,a:.6,bus}));
+    N(at,d,{k:'lowpass',f:arrive?900:350,f2:arrive?260:1100,g:.28*g,p:p0,p2:p1,a:.7,bus});if(arrive&&!bus)N(at+2.1,.35,{f:2900,q:14,g:.05,p:p1,a:.1})},
+  cardoor(at=0,p=.4){N(at,.04,{f:2300,q:3,g:.2,p});N(at+.35,.18,{k:'lowpass',f:500,g:.7,p});T(at+.35,.16,{f:80,f2:50,g:.5,p})},
+  nozzle(at=0){N(at,.05,{f:2400,q:4,g:1.2,p:.3});N(at+.13,.09,{f:900,q:3,g:1.4,p:.3})},
+  tick(){N(0,.03,{f:2600,q:4,g:1.1,p:.2})},
+  squeegee(at=0){for(let i=0;i<3;i++){N(at+i*.75,.6,{f:900,m:1500,f2:1100,q:1.2,g:.2,p:-.3,p2:.3,a:.08});T(at+i*.75+.3,.22,{f:1250,f2:1620,g:.03,a:.05,p:.2})}},
+  cast(at=0){N(at,.42,{f:350,m:2100,f2:600,q:1.3,g:.9,p:-.3,p2:.25,a:.14});
+    let t=at+.38,gap=.018;while(t<at+1.75){N(t,.022,{f:3300,q:3,g:.13*(1-(t-at-.38)/1.7),p:.05,a:.003});t+=gap;gap*=1.035}},
+  plop(at=0,g=.45,p=.15){T(at,.13,{f:260,f2:920,ft:.11,g:g*.7,p});splash(at+.02,g*.55,p)},
+  bite(at=0){[0,.32,.5].forEach(d=>T(at+d,.1,{f:300,f2:760,g:.3,p:.15}));splash(at+.55,.28,.15);T(at+.6,.5,{k:'sawtooth',f:240,f2:330,g:.02,lp:1200,a:.1})},
+  reel(at,dur){let t=at;while(t<at+dur){const turn=R(.5,.85);for(let k=0;k<turn;k+=.052)N(t+k,.03,{f:2500+R(-150,150),q:5,g:.6,a:.003,p:-.05});t+=turn+R(.1,.25)}},
+  thrash(at=0,g=.3){splash(at,g,R(-.25,.35))},
+  flop(at=0){for(let i=0;i<6;i++){const t=at+i*.17+R(0,.05);N(t,.09,{k:'lowpass',f:1300,g:.4,p:R(-.1,.1)});T(t,.08,{f:130,f2:80,g:.3})}},
+  crunch(at=0){for(let b=0;b<3;b++)for(let i=0;i<9;i++)N(at+b*.55+R(0,.2),.04,{f:R(1200,3600),q:2,g:R(.2,.5)})},
+  chew(at=0){for(let b=0;b<5;b++)N(at+b*.38,.17,{k:'lowpass',f:R(600,900),g:.6,a:.04})},
+  sip(at=0){N(at,.45,{f:2200,f2:3100,q:2,g:.1,a:.15});for(let i=0;i<3;i++)T(at+.6+i*.42,.14,{f:190,f2:110,g:.32,a:.02})},
+  sizzle(at,dur){N(at,dur,{k:'highpass',f:4200,g:.09,a:.3});for(let t=at;t<at+dur-.1;t+=R(.02,.12))N(t,.025,{f:R(2500,6500),q:2,g:R(.04,.16),p:R(-.3,.3),a:.002})},
+  snore(at){N(at,1.5,{f:380,m:620,f2:480,q:2.2,g:.13,a:.6});N(at+2,1.7,{k:'lowpass',f:750,f2:350,g:.08,a:.4})},
+  ignition(at=0){for(let i=0;i<5;i++){T(at+i*.13,.12,{k:'sawtooth',f:i%2?92:78,g:.16,lp:700,a:.02});N(at+i*.13,.11,{f:900,q:1,g:.16,a:.02})}T(at+.68,.7,{k:'sawtooth',f:58,f2:36,g:.3,lp:320,a:.03});N(at+.68,.6,{k:'lowpass',f:700,f2:250,g:.5,a:.03})},
+  blinker(at=0){for(let i=0;i<4;i++){N(at+i*.7,.03,{f:2300,q:4,g:.5,p:-.15});N(at+i*.7+.35,.03,{f:1700,q:4,g:.4,p:-.15})}},
+  ping(at=0){T(at,.18,{f:1047,g:.16});T(at+.14,.18,{f:1319,g:.16});T(at+.28,.4,{f:1568,g:.16})},
+  radio(at=0){N(at,.8,{f:1500,q:.7,g:.16,a:.01});for(let i=0;i<6;i++)T(at+.08+i*.11,.09,{k:'sawtooth',f:R(110,170),g:.07,lp:1300,a:.02});N(at+.85,.05,{f:2200,q:2,g:.4})},
+  // inside a moving car: tires and wind with gentle gear changes, fading in and out
+  cruise(at,d,hw){
+    if(!ctx||skipping)return;const t=ctx.currentTime+at,g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+1.2);g.gain.setValueAtTime(1,t+d-1.6);g.gain.linearRampToValueAtTime(0,t+d);g.connect(sfx);
+    const n=ctx.createBufferSource(),f=ctx.createBiquadFilter(),ng=ctx.createGain();n.buffer=noiseBuf;n.loop=true;f.type='lowpass';f.frequency.setValueAtTime(180,t);f.frequency.linearRampToValueAtTime(hw?620:380,t+(hw?5:2.5));f.frequency.setValueAtTime(hw?620:380,t+d-2);f.frequency.linearRampToValueAtTime(140,t+d);ng.gain.value=hw?.36:.2;n.connect(f);f.connect(ng);ng.connect(g);n.start(t);n.stop(t+d);
+    const o=ctx.createOscillator(),l=ctx.createBiquadFilter(),og=ctx.createGain();o.type='sawtooth';l.type='lowpass';l.frequency.value=260;og.gain.value=hw?.08:.075;let x=t;const F=o.frequency;F.setValueAtTime(38,x);for(const v of hw?[84,88,92]:[78,74]){F.linearRampToValueAtTime(v,x+1.3);x+=1.3;F.linearRampToValueAtTime(v*.66,x+.2);x+=.2}F.linearRampToValueAtTime(hw?76:62,x+1);F.setValueAtTime(hw?76:62,Math.max(x+1,t+d-1.8));F.linearRampToValueAtTime(32,t+d);o.connect(l);l.connect(og);og.connect(g);o.start(t);o.stop(t+d);
+    if(hw){for(let k=4;k<d-2;k+=R(1.1,1.5)){N(at+k,.07,{k:'lowpass',f:300,g:.6});N(at+k+.1,.07,{k:'lowpass',f:280,g:.5})}for(let k=5;k<d-3;k+=R(3.5,6))N(at+k,1.3,{k:'lowpass',f:1500,f2:400,g:.4,p:-.9,p2:.1,a:.35})}
+    else{N(at+d-.7,.4,{f:2500,q:12,g:.12,a:.12});if(Math.random()<.5)FX.horn(at+d*.5,R(-.8,.8),.05)}},
+  horn(at,p,g=.06,bus){T(at,.32,{k:'sawtooth',f:392,g,p,lp:1500,a:.02,bus});T(at,.32,{k:'sawtooth',f:494,g,p,lp:1500,a:.02,bus})},
+  spot(k){
+    if(k==='water')for(let i=0;i<3;i++){N(i*2,3,{k:'lowpass',f:700,m:1300,f2:600,g:.4,a:1,p:R(-.5,.5)});N(i*2+.5,2.4,{f:2600,g:.09,a:.9,p:R(-.6,.6)})}
+    if(k==='wind')for(let i=0;i<3;i++)N(i*1.9,3,{f:320,m:620,f2:280,q:1.6,g:.6,a:1.1,p:R(-.7,0),p2:R(0,.7)});
+    if(k==='birds')for(let i=0;i<9;i++){const b=R(2200,4000),p=R(-.9,.9),t=i*.6+R(0,.4);for(let j=0;j<3;j++)T(t+j*.15,.11,{f:b,f2:b*1.25,g:.08,p,a:.02})}
+    if(k==='crowd'||k==='mall'){for(let i=0;i<9;i++)talk({at:R(0,4.5),bus:sfx,g:.17});if(k==='mall'){stroll(1,false,sfx,true);stroll(.8,true,sfx,true)}}
+    if(k==='cave'){setEcho(true);setRoom(3);for(let i=0;i<9;i++)FX.drip(i*.8+R(0,.5),R(-.9,.9),i%3===0);N(0,7,{f:300,q:1.2,g:.1,a:2})}
+    if(k==='surf'){for(let i=0;i<3;i++)FX.wave(.9,R(-.5,.5),i*3.2);FX.gull(1.5,.6);FX.gull(5,-.5);for(let i=0;i<22;i++)T(R(3,8),.05,{f:R(2600,4600),g:.012,p:R(-.6,.6)})}
+    if(k==='seals'){FX.wave(.5,0);for(let i=0;i<4;i++)FX.seal(i*1.8,R(-.7,.7));FX.gull(2,.5);for(let i=0;i<4;i++)T(i*1.9+.5,.6,{k:'sawtooth',f:R(150,210),f2:R(190,250),g:.02,lp:900,a:.2,p:-.4})}
+    if(k==='light'){FX.wave(1,-.4);FX.wave(1.1,.3,3.6);FX.foghorn(2);FX.gull(5.5,.5);N(0,8,{f:380,m:650,f2:330,q:1.4,g:.2,a:2})}
+    if(k==='hall'){for(let i=0;i<8;i++){FX.step(i*.68,'wood',i%2)}N(2.4,.9,{k:'lowpass',f:900,g:.12,a:.2,p:.6})}
+    if(k==='plane'){N(0,6,{k:'lowpass',f:300,m:1500,f2:250,g:.7,a:2,p:-.9,p2:.9});T(0,6,{f:900,f2:520,g:.02,a:2,p:-.9,p2:.9})}
+    if(k==='train'){[311,370,466].forEach(f=>T(0,1.5,{k:'sawtooth',f,g:.05,lp:1800,a:.08,p:-.5}));for(let i=0;i<9;i++)for(const d of[0,.13]){N(1.6+i*.5+d,.1,{k:'lowpass',f:480,g:1,p:-.6+i*.12});N(1.6+i*.5+d,.05,{f:2200,q:3,g:.12,p:-.6+i*.12})}}},
+  buckle(at=0){N(at,.4,{k:'highpass',f:2600,g:.12,a:.15});N(at+.5,.05,{f:2100,q:4,g:1.1});N(at+.56,.05,{f:1200,q:3,g:.8})},
+  ding(at=0){T(at,1.2,{f:587,g:.13});T(at,.7,{f:1174,g:.03})},
+  air(at=0){N(at,.9,{k:'highpass',f:2500,g:.16,a:.03,p:-.3});N(at+.6,.2,{k:'lowpass',f:500,g:.6,p:-.3})},
+  idle(at,d){if(!ctx||skipping)return;const t=ctx.currentTime+at,n=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();n.buffer=noiseBuf;n.loop=true;f.type='lowpass';f.frequency.value=170;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.3,t+.5);g.gain.setValueAtTime(.3,t+d-.5);g.gain.linearRampToValueAtTime(0,t+d);n.connect(f);f.connect(g);g.connect(sfx);n.start(t);n.stop(t+d)},
+  // jet engine heard from the cabin: mostly rushing air, changing with each part of the flight
+  jet(at,d,part){
+    if(!ctx||skipping)return;const t=ctx.currentTime+at,P={taxi:[[0,250,.1],[.3,500,.25],[1,450,.22]],up:[[0,450,.22],[.18,1500,.75],[.6,1300,.62],[1,1000,.36]],fly:[[0,1000,.34],[.2,900,.26],[1,900,.24]],down:[[0,900,.24],[.6,700,.3],[.68,1700,.7],[.85,900,.4],[1,250,.02]]}[part];
+    const n=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();n.buffer=noiseBuf;n.loop=true;f.type='lowpass';f.Q.value=.3;P.forEach(([x,q,v],i)=>{const m=i?'linearRampToValueAtTime':'setValueAtTime';f.frequency[m](q,t+x*d);g.gain[m](v,t+x*d)});n.connect(f);f.connect(g);g.connect(sfx);n.start(t);n.stop(t+d);
+    if(part==='up')T(at,d*.7,{f:420,f2:1250,ft:d*.25,g:.02,a:2});
+    if(part==='down'){N(at+d*.66,.25,{f:2600,q:5,g:.5,a:.01});T(at+d*.66,.3,{f:75,f2:45,g:.6});N(at+d*.69,.2,{f:2400,q:5,g:.3})}
+    if(part==='taxi')for(let x=1;x<d;x+=R(.5,1.1))N(at+x,.08,{k:'lowpass',f:260,g:.8})},
+  // wheels over rail joints: true slows to a stop, 'full' holds speed, otherwise speeds up
+  rails(at,d,how,p=0,p2=0){let t=0;while(t<d){const x=t/d,v=how==='full'?1:how?1-x:.15+.85*x,gap=.62/(.35+.65*v),pan=p+(p2-p)*x;
+    for(const o of[0,.13/(.5+.5*v)]){N(at+t+o,.1,{k:'lowpass',f:420+200*v,g:.45+.35*v,p:pan,a:.008});N(at+t+o,.04,{f:1900,q:2.5,g:.1+.12*v,p:pan})}t+=gap}
+    N(at,d,{k:'lowpass',f:how==='full'||how?600:200,m:600,f2:how===true?150:600,g:.16,a:how==='full'?.4:1.5,p,p2})},
+  trainHorn(at=0,p=-.3,g=1){for(const[o,d]of[[0,1.2],[1.5,1.9]])[311,370,415,494].forEach(f=>T(at+o,d,{k:'sawtooth',f,g:.045*g,lp:1700,a:.07,p}))},
+  trainBell(at,n){for(let i=0;i<n;i++)bell(at+i*.75,740,.07,-.3)},
+  crossing(at){for(let i=0;i<14;i++){const x=i/13;T(at+i*.27,.22,{k:'triangle',f:x<.5?1080:960,g:.13*Math.sin(Math.PI*(x*.9+.05)),p:.9-1.8*x,lp:2600})}},
+  iceBag(at=0){for(let i=0;i<16;i++){const f=R(2400,5200);T(at+R(0,.7),.05,{f,g:R(.03,.09),p:R(-.3,.3)});N(at+R(0,.7),.04,{f:R(1800,3600),q:3,g:.3,p:R(-.3,.3)})}},
+  chip(at=0){N(at,.05,{f:3200,q:4,g:1.1,p:.1});T(at,.12,{f:R(2000,2600),f2:1500,g:.13});for(let i=0;i<6;i++)T(at+R(.08,.5),.05,{f:R(3000,5500),g:.05,p:R(-.5,.5)})},
+  wave(g=1,p=0,at=0,bus){const d=R(4.5,6);N(at,d,{k:'lowpass',f:320,m:1100,f2:380,g:.5*g,a:d*.4,p,p2:p*.5,bus});N(at+d*.38,d*.6,{f:3000,f2:1700,q:.4,g:.14*g,a:.5,p:p*.6,bus})},
+  gull(at=0,p=0,bus){const n=Math.floor(R(2,5));for(let i=0;i<n;i++)T(at+i*.3,.24,{k:'triangle',f:R(1450,1650),f2:1020,g:.09,p,a:.03,bus})},
+  seal(at=0,p=0,bus){const f=R(230,300);for(let i=0;i<Math.floor(R(2,5));i++)T(at+i*.38,.24,{k:'sawtooth',f:f*1.15,f2:f*.85,g:.12,lp:1100,a:.03,p,bus})},
+  foghorn(at=0,p=.3,g=1,bus){T(at,2.4,{k:'sawtooth',f:147,g:.13*g,lp:620,a:.25,p,bus});T(at+2.3,.9,{k:'sawtooth',f:110,g:.1*g,lp:500,a:.1,p,bus})},
+  blow(at=0,p=0){N(at,1.5,{f:700,m:1500,f2:600,q:.7,g:.4,a:.12,p});N(at+.1,1.2,{k:'highpass',f:3200,g:.09,a:.2,p})},
+  bone(at=0){for(let i=0;i<2;i++){T(at+i*.24,.12,{f:R(330,420),f2:260,g:.22});N(at+i*.24,.05,{f:1300,q:2,g:.5})}N(at+.5,.7,{f:1700,m:2300,f2:1500,q:.7,g:.1,a:.2,p:-.2,p2:.2})},
+  iron(at=0,side,pan=0){const p=pan+(side?.1:-.1),f=side?410:372;T(at,.5,{f,g:.14,p});T(at,.3,{f:f*2.4,g:.06,p});N(at,.07,{k:'lowpass',f:900,g:1,p,a:.006})},
+  pigeon(at=0,p=-.5,bus){let t=at;for(const[f,d]of[[330,.22],[400,.5],[350,.3],[330,.3]]){for(let i=0;i<d/.045;i++)T(t+i*.045,.05,{f:f*(1+.05*Math.sin(i)),g:.1,p,a:.012,lp:900,k:'triangle',bus});t+=d+.05}},
+  wings(at=0,p=-.5,p2=.6,bus){for(let i=0;i<13;i++){const x=i/12;N(at+i*.085,.07,{f:900+R(-150,150),q:.7,g:.45*(1-.7*x),p:p+(p2-p)*x,a:.015,bus})}},
+  drip(at=0,p=0,deep=false){const f=deep?R(420,700):R(900,1700);T(at,deep?.14:.09,{f,f2:f*1.6,g:deep?.22:.16,p});if(deep)N(at,.12,{k:'lowpass',f:900,g:.12,p})},
+  plank(at=0,side){const p=side?.14:-.14;T(at,.17,{f:118,f2:74,g:.45,p,a:.008});N(at,.1,{k:'lowpass',f:620,g:.9,p,a:.008});if(Math.random()<.4)T(at+.08,R(.25,.5),{k:'sawtooth',f:R(150,230),f2:R(170,290),g:.02,lp:1000,a:.08,p:-p})},
+  chop(at=0){N(at,.07,{k:'lowpass',f:1500,g:1.3});T(at,.12,{f:210,f2:130,g:.4});N(at+.05,.12,{f:750,q:3,g:.5})},
+  treefall(at=0){for(let i=0;i<14;i++)N(at+i*.09*(1-i*.02),.06,{f:R(400,900),q:6,g:.3+i*.03});N(at+1.1,1.1,{f:1800,q:.5,g:.35,a:.7});N(at+2,.7,{k:'lowpass',f:420,g:1.8});T(at+2,.5,{f:70,f2:40,g:.6});N(at+2.05,.9,{f:2600,q:.5,g:.25})},
+  dig(at=0){for(let i=0;i<2;i++){N(at+i*1.2,.4,{f:1500,m:2400,f2:1200,q:.8,g:.4,a:.06});for(let j=0;j<6;j++)N(at+i*1.2+.55+R(0,.25),.05,{f:R(700,2400),q:2,g:.35})}},
+  thud(at=0){N(at,.18,{k:'lowpass',f:380,g:1.6});T(at,.18,{f:95,f2:55,g:.5})},
+  saw(at=0){for(let i=0;i<5;i++)N(at+i*.42,.36,{f:i%2?1500:2100,m:i%2?1900:2600,f2:1500,q:1.6,g:.28,a:.08,p:i%2?-.1:.1})},
+  hammer(at=0){for(let i=0;i<5;i++){N(at+i*.42,.05,{f:2300,q:3,g:.9});T(at+i*.42,.09,{f:680,f2:560,g:.16});N(at+i*.42,.08,{k:'lowpass',f:500,g:.9})}},
+  boil(at,d){N(at,d,{f:700,q:.7,g:.12,a:.8});for(let t=at;t<at+d;t+=R(.04,.11)){const f=R(250,700);T(t,.06,{f,f2:f*1.6,g:R(.04,.12),p:R(-.2,.2)})}},
+  chopping(at=0){for(let i=0;i<9;i++){N(at+i*.2,.04,{f:1500,q:2,g:.6});T(at+i*.2,.05,{f:260,f2:190,g:.18})}},
+  fridge(open){if(open){N(0,.09,{k:'lowpass',f:700,g:.9});N(.06,.35,{f:1100,q:.6,g:.14,a:.1})}else{N(0,.12,{k:'lowpass',f:500,g:1.2})}for(let i=0;i<5;i++)T(R(.1,.45),.12,{f:R(1700,3200),g:.04,p:R(-.3,.3)})},
+  cupboard(at=0){N(at,.07,{k:'lowpass',f:900,g:.8});T(at+.05,.25,{k:'sawtooth',f:240,f2:330,g:.02,lp:900,a:.05});N(at+.5,.1,{k:'lowpass',f:480,g:1})},
+  inCart(at=0){N(at,.08,{k:'lowpass',f:700,g:1});for(let i=0;i<4;i++)T(at+.03+i*.05,.09,{f:R(1500,2800),g:.05,p:R(-.2,.2)})},
+  jars(at=0){for(let i=0;i<4;i++){T(at+i*.16,.13,{f:R(1500,2900),g:.07,p:R(-.3,.3)});N(at+i*.16,.06,{k:'lowpass',f:800,g:.6})}},
+  typeKeys(at=0){for(let i=0;i<10;i++)T(at+i*.11+R(0,.03),.03,{f:1500,g:.07})},
+  tune(kind){const S0=[0,2,4,7,9,12,14,16],root=[262,196,330][kind],beat=[.42,.3,.2][kind],n=[44,56,84][kind];let i=3;for(let k=0;k<n;k++){i=clamp(i+pick([-2,-1,-1,1,1,2]),0,7);const f=root*2**(S0[i]/12),t=k*beat;if(k%4===0||Math.random()<.68){if(kind===0){T(t,1.3,{f,g:.1});T(t,.5,{f:f*2,g:.025})}if(kind===1){T(t,.7,{k:'triangle',f,g:.12});N(t,.02,{f:2500,q:3,g:.1})}if(kind===2)T(t,.14,{k:'square',f,g:.035,lp:3200})}
+    if(k%8===0){const b=root/2*2**([0,-3,5,7][k/8%4]/12);for(const h of[1,1.5])T(t,beat*7,{k:kind===2?'square':'triangle',f:b*h,g:kind===2?.02:.06,lp:kind===2?900:1800,a:.03})}}},
+  bills(at=0){for(let i=0;i<16;i++)N(at+i*.075,.05,{f:R(2600,3800),q:1,g:.35,a:.006,p:R(-.1,.1)});N(at+1.28,.12,{k:'lowpass',f:900,g:.7,a:.01})},
+  stamp(at=0){N(at,.1,{k:'lowpass',f:600,g:1.4});T(at,.12,{f:110,f2:60,g:.4})},
+  paper(at=0){for(let i=0;i<4;i++)N(at+i*.13,.1,{k:'highpass',f:3000,g:.09,a:.03})}
+};
+// background sound for each place
+let bed=[],bedTimer=0,bedKey='';
+function loopNoise(f,g,k='lowpass',wob=0,rate=.1){
+  const s=ctx.createBufferSource(),fl=ctx.createBiquadFilter(),v=ctx.createGain();s.buffer=noiseBuf;s.loop=true;s.playbackRate.value=R(.92,1.08);
+  fl.type=k;fl.frequency.value=f;v.gain.value=g;s.connect(fl);fl.connect(v);v.connect(amb);s.start(0,R(0,2));bed.push(s);
+  if(wob){const l=ctx.createOscillator(),lg=ctx.createGain();l.frequency.value=rate;lg.gain.value=wob;l.connect(lg);lg.connect(v.gain);l.start();bed.push(l)}
+}
+const bird=()=>{const p=R(-.9,.9),b=R(2300,4200),n=2+Math.floor(R(0,4)),up=Math.random()<.5;for(let i=0;i<n;i++)T(i*R(.13,.2),.11,{f:b*(up?1:1.25),f2:b*(up?1.3:.95),g:R(.03,.07),p,a:.02,bus:amb})};
+const cricket=()=>{const p=R(-.9,.9),f=R(4100,4700);for(let c=0;c<3;c++)for(let i=0;i<3;i++)T(c*.42+i*.045,.032,{f,g:.035,p,a:.006,bus:amb})};
+const frog=()=>{const p=R(-.8,.8);for(let i=0;i<5;i++)T(i*.05,.045,{k:'sawtooth',f:R(330,360),g:.05,lp:1100,p,bus:amb})};
+// ---------- people, traffic and rooms ----------
+// One speech-like syllable: a buzzy tone through two vowel filters. No real words.
+function syll(c,dest,t,dur,f0,g,pan){
+  const o=c.createOscillator(),v=c.createGain(),p=c.createStereoPanner?c.createStereoPanner():c.createGain(),w=pick([[700,1150],[500,1800],[320,2200],[480,900],[350,800]]);
+  o.type='sawtooth';o.frequency.setValueAtTime(f0*R(.95,1.12),t);o.frequency.linearRampToValueAtTime(f0*R(.85,1.02),t+dur);
+  w.forEach((f,i)=>{const b=c.createBiquadFilter(),a=c.createGain();b.type='bandpass';b.frequency.value=f*R(.92,1.08);b.Q.value=5;a.gain.value=i?.5:1;o.connect(b);b.connect(a);a.connect(v)});
+  v.gain.setValueAtTime(0,t);v.gain.linearRampToValueAtTime(g,t+.03);v.gain.setValueAtTime(g,t+dur*.6);v.gain.linearRampToValueAtTime(0,t+dur);
+  if(p.pan)p.pan.value=pan;v.connect(p);p.connect(dest);o.start(t);o.stop(t+dur+.01);
+}
+function talk(o={}){
+  if(!ctx||skipping)return;const bus=o.bus||amb,f0=o.f||pick([R(95,135),R(170,225)]),p=o.p??R(-.85,.85),n=o.n||Math.floor(R(5,13));let t=ctx.currentTime+(o.at||0);
+  for(let i=0;i<n;i++){const d=R(.09,.2);syll(ctx,bus,t,d,f0*(1+.12*Math.sin(i*.9)),(o.g||.22)*R(.6,1),p);t+=d+(Math.random()<.16?R(.15,.35):R(.01,.05))}
+}
+// A few seconds of many voices, made once and looped wherever there is a crowd
+let crowd=null;
+function makeCrowd(){
+  try{const O=window.OfflineAudioContext||window.webkitOfflineAudioContext,c=new O(1,ctx.sampleRate*7,ctx.sampleRate);
+    for(let v=0;v<9;v++){let t=R(0,.6);const f=pick([R(90,135),R(165,230)]),g=R(.05,.13);while(t<6.6){const d=R(.09,.2);syll(c,c.destination,t,d,f*R(.9,1.12),g,0);t+=d+(Math.random()<.14?R(.2,.7):R(.01,.05))}}
+    const r=c.startRendering();if(r?.then)r.then(b=>{crowd=b;ambience(true)}).catch(()=>{})}catch(e){}
+}
+function babble(g,f=1500){if(!crowd)return;for(const[r,o]of[[1,0],[.93,3]]){const s=ctx.createBufferSource(),l=ctx.createBiquadFilter(),v=ctx.createGain();s.buffer=crowd;s.loop=true;s.playbackRate.value=r;l.type='lowpass';l.frequency.value=f;v.gain.value=g;s.connect(l);l.connect(v);v.connect(amb);s.start(0,o);bed.push(s)}}
+function traffic(g=1,muffled=false,bus=amb){
+  const s=Math.random()<.5?1:-1,d=R(2.8,4.8),big=Math.random()<.18,m=muffled?.4:1,a=d*.42;
+  N(0,d,{f:R(450,700)*m,m:R(1000,1500)*m*(big?.7:1),f2:320*m,q:.5,g:(big?.75:.5)*g,p:-s,p2:s,a,bus});
+  T(0,d,{k:'sawtooth',f:big?R(48,60):R(75,115),f2:big?42:62,g:(big?.12:.06)*g,lp:muffled?200:420,p:-s,p2:s,a,bus});
+  if(big&&!muffled)N(d*.8,.5,{k:'highpass',f:3000,g:.07*g,p:s*.7,a:.03,bus});
+}
+// Other people's footsteps are only heard inside shops, never on the street or in a vehicle
+const INDOORS=['store','market','mall','hard','bank','garage'];
+function stroll(g=1,hard=false,bus=amb,always=false){
+  if(!always&&!INDOORS.includes(scenery()))return;
+  const s=Math.random()<.5?1:-1,n=Math.floor(R(8,14)),gap=R(.46,.62),heel=hard||Math.random()<.3,near=R(.5,1);
+  for(let i=0;i<n;i++){const x=i/(n-1),v=(.25+.75*Math.sin(Math.PI*x))*near*g,p=s*(1.7*x-.85),t=i*gap+R(-.012,.012)+.02;
+    N(t,.1,{k:'lowpass',f:600,g:.9*v,p,a:.01,bus});N(t+.08,.1,{f:1900,q:.6,g:.1*v,p,a:.03,bus});if(heel){N(t,.035,{f:2300,q:3,g:.45*v,p,a:.003,bus});T(t,.04,{f:420,f2:260,g:.05*v,p,bus})}}
+}
+const cartRoll=()=>{const s=Math.random()<.5?1:-1,d=R(2.2,3.6);N(0,d,{f:1300,q:.6,g:.09,p:-s,p2:s,a:.8,bus:amb});for(let t=.2;t<d-.3;t+=R(.1,.3)){const p=s*(1.6*t/d-.8);N(t,.03,{f:R(2500,4200),q:4,g:.16,p,bus:amb})}};
+const chime=(bus,g=.07)=>{T(0,.6,{f:784,g,bus});T(.35,.6,{f:659,g,bus});T(.7,.9,{f:523,g,bus})};
+const pa=(bus=amb,g=.2)=>{chime(bus,g*.35);const f=pick([R(180,215),R(105,130)]);talk({at:1.8,bus,g,f,p:-.35,n:9});talk({at:4.3,bus,g,f,p:-.35,n:8})};
+const typing=()=>{const p=R(.3,.8);let t=0;for(let i=0;i<Math.floor(R(5,14));i++){N(t,.03,{f:R(1700,2500),q:3,g:.2,p,bus:amb});t+=R(.09,.2)}};
+const phone=()=>{for(const d of[0,1.6])for(let i=0;i<8;i++)T(d+i*.055,.05,{f:i%2?1240:1050,g:.035,p:.6,lp:2200,bus:amb})};
+const walkSignal=()=>{const p=R(-.7,.7);for(let i=0;i<22;i++)T(i*.12,.035,{k:'triangle',f:980,g:.07,p,bus:amb})};
+const siren=()=>{const p=R(-.9,.9);for(let i=0;i<4;i++){T(i*1.5,.78,{f:620,f2:1080,g:.022,p,a:.05,bus:amb});T(i*1.5+.72,.8,{f:1080,f2:620,g:.022,p,a:.05,bus:amb})}};
+const elTrain=()=>{for(let i=0;i<11;i++)for(const d of[0,.12]){const v=Math.sin(Math.PI*(i+1)/12);N(i*.42+d,.1,{k:'lowpass',f:520,g:.8*v,p:-.9+i*.17,bus:amb});N(i*.42+d,.05,{f:2100,q:2,g:.12*v,p:-.9+i*.17,bus:amb})}N(2,1.6,{f:3100,q:9,g:.05,a:.6,p:.1,bus:amb})};
+const doorFar=p=>{N(0,.05,{f:1700,q:3,g:.2,p,bus:amb});N(.35,.18,{k:'lowpass',f:420,g:.8,p,bus:amb})};
+let mood=null;
+function muffle(on){if(ctx)ambLP.frequency.setTargetAtTime(on?1500:18000,ctx.currentTime,.15)}
+const scenery=()=>mood||(!S?'dock':W?.job==='cashier'?'store':W&&S.place==='garage'?hub():S.place);
+const LOUD={beach:2.3,pigeon:2.3,brag:2.6,mall:3,hard:3,woods:2.6,caves:4,lot:1.8,home:1.4,street:2.1,gas:1.9,store:4.5,market:3.4,bank:2.8,garage:2.8,airport:3,station:2.8,cabin:1.3,train:1.3};
+const setAmb=()=>{if(ctx)amb.gain.setTargetAtTime(prefs.amb/10*(LOUD[scenery()]||(PLACES[scenery()]?.city?1.8:1)),ctx.currentTime,.05)};
+const ROOMS={mall:1.4,hard:.8,caves:2.4,home:.5,store:.6,market:.8,bank:1.3,garage:.8,airport:1.3,station:1.5,cabin:.15,train:.15};
+function ambience(force){
+  if(!ctx)return;const pl=scenery(),nt=night(),urban=!!S&&!mood&&cityOf()!=='bend',key=!S?'title':sleeping?'sleep':pl+(nt?'N':'D')+(urban?cityOf():'')+(S&&!mood?wx():'');
+  if(key===bedKey&&!force)return;bedKey=key;clearInterval(bedTimer);bed.forEach(n=>{try{n.stop()}catch(e){}});bed=[];
+  setAmb();setEcho(pl==='caves');room=ROOMS[pl]||0;if(wet)wet.gain.value=room;ambWet.gain.value=room;
+  if(key==='sleep')return;const sea=pl==='brag'||pl==='beach'||pl==='pigeon',big=!!PLACES[pl]?.city&&!sea,on=p=>Math.random()<p,ppl=nt?.45:1;
+  if(pl==='dock'){loopNoise(480,.13,'lowpass',.07,.13);loopNoise(900,.045,'bandpass',.035,.21)}
+  if(pl==='street')loopNoise(420,.12,'lowpass',.04,.05);
+  if(pl==='gas')loopNoise(420,.12,'lowpass',.05,.06);
+  if(pl==='store'){loopNoise(260,.07,'lowpass',.02,.06);babble(.16)}
+  if(pl==='home')loopNoise(170,.08,'lowpass',.02,.05);
+  if(pl==='market'){loopNoise(1100,.018,'bandpass',.004,.08);babble(.5)}
+  if(pl==='garage')loopNoise(700,.02,'bandpass',.006,.07);
+  if(pl==='bank'){loopNoise(1000,.012,'bandpass',.003,.07);babble(.2,1100)}
+  if(big){loopNoise(520,pl==='chi'?.24:.18,'lowpass',.06,.06);babble((pl==='chi'?.35:.24)*ppl)}
+  if(pl==='airport'){loopNoise(900,.02,'bandpass',.005,.07);babble(.6)}
+  if(pl==='station'){loopNoise(600,.03,'bandpass',.01,.07);babble(.5)}
+  if(pl==='cabin'){loopNoise(1500,.09,'lowpass',.01,.08);babble(.12)}
+  if(pl==='train'){loopNoise(700,.1,'lowpass',.02,.11);babble(.18)}
+  if(S&&!mood&&pl!=='caves'&&wx()==='rainy'){const out=!PLACES[pl]?.indoor&&pl!=='store';loopNoise(out?5200:900,out?.05:.05,out?'bandpass':'lowpass',.012,.15);if(out)loopNoise(1500,.03,'bandpass',.01,.1)}
+  if(pl==='mall'){loopNoise(900,.015,'bandpass',.004,.07);babble(.6)}
+  if(pl==='hard'){loopNoise(800,.015,'bandpass',.004,.07);babble(.2)}
+  if(pl==='woods'){loopNoise(900,wx()==='breezy'?.12:.05,'bandpass',.035,.13)}
+  if(pl==='lot')loopNoise(420,.06,'lowpass',.02,.05);
+  if(sea){loopNoise(420,pl==='brag'?.05:.09,'lowpass',.03,.09);if(pl==='brag')babble(.12*ppl);if(pl==='pigeon')loopNoise(520,.05,'bandpass',.03,.12)}
+  if(pl==='caves')loopNoise(260,.05,'bandpass',.025,.07);
+  const near=urban&&!big&&!sea&&pl!=='caves'&&pl!=='woods';if(near&&(pl==='gas'||pl==='dock'))loopNoise(420,pl==='gas'?.08:.05,'lowpass',.02,.05);
+  if(near&&pl==='gas')babble(.12*ppl);
+  let tock=0;
+  bedTimer=setInterval(()=>{
+    if(!ctx||ctx.state!=='running'||document.hidden||skipping)return;
+    if(pl==='mall'){if(on(.25))stroll(1,on(.4));if(on(.22))talk();if(on(.02))pa(amb,.14);if(on(.12)){const f=pick([523,587,659,784,880]);T(0,.6,{k:'triangle',f,g:.03,p:.6,bus:amb});T(.4,.7,{k:'triangle',f:f*pick([.75,1.25,1.5]),g:.03,p:.6,bus:amb})}if(on(.05))N(0,.4,{k:'highpass',f:2600,g:.07,a:.08,p:R(-.6,.6),bus:amb})}
+    if(pl==='hard'){if(on(.12))stroll();if(on(.1))talk();if(on(.06))N(0,1.4,{f:2300,m:2900,f2:1900,q:3,g:.08,a:.2,p:.7,bus:amb});if(on(.08))for(let i=0;i<3;i++)N(i*.35,.05,{f:2300,q:3,g:.25,p:-.6,bus:amb});if(on(.06))N(0,.2,{k:'lowpass',f:380,g:.7,p:R(-.6,.6),bus:amb})}
+    if(pl==='woods'){if(nt){if(on(.5))cricket();if(on(.06)){T(0,.35,{f:420,f2:380,g:.05,a:.08,p:-.6,bus:amb});T(.6,.6,{f:400,f2:350,g:.05,a:.1,p:-.6,bus:amb})}}else{if(on(.45))bird();if(on(.05)){const p=R(-.8,.8);for(let i=0;i<9;i++)N(i*.06,.03,{f:1100,q:5,g:.4,p,bus:amb})}}}
+    if(pl==='lot'){if(on(nt?.4:.3))(nt?cricket:bird)();if(on(.06))traffic(.35)}
+    if(sea){if(on(pl==='brag'?.07:.24))FX.wave(pl==='brag'?.25:pl==='pigeon'?.8:.65,R(-.6,.6),0,amb);if(!nt&&on(.1))FX.gull(0,R(-.9,.9),amb);if(pl==='pigeon'&&on(.035))FX.foghorn(0,.4,.5,amb);if(pl==='beach'&&on(.04))FX.seal(0,.7,amb);if(pl==='brag'){if(on(.15*ppl+.03))traffic(.6);if(on(.16*ppl))stroll();if(on(.13*ppl))talk()}}
+    if(pl==='caves'){if(on(.035)&&!nt)FX.pigeon(0,-.8,amb);if(on(.008)&&!nt)FX.wings(0,-.9,-.2,amb);if(on(.12)){const f=R(900,1700),p=R(-.8,.8);T(0,.09,{f,f2:f*1.5,g:.1,p,bus:amb})}if(on(.025))for(let i=0;i<5;i++)N(R(0,.4),.05,{f:R(1500,3200),q:6,g:.25,p:-.5,bus:amb})}
+    if(near){const open=pl==='gas'||pl==='dock'||pl==='lot';
+      if(on(pl==='gas'?.2:pl==='home'?.08:.12))traffic(pl==='gas'?.9:pl==='dock'?.35:.4,!open);
+      if(!['home','dock','lot'].includes(pl)&&on(.1*ppl))stroll();if(!['home','dock','lot'].includes(pl)&&on(.08*ppl))talk();
+      if(open&&on(.03))FX.horn(0,R(-.9,.9),pl==='gas'?.03:.01,amb);if(pl==='gas'&&on(.03))walkSignal();
+      if(pl==='dock'&&(cityOf()==='chi'||cityOf()==='brag')&&!nt&&on(.18))FX.gull(0,R(-.8,.8),amb);if(cityOf()==='brag'&&pl==='dock'){if(on(.07))FX.seal(0,R(-.8,.8),amb);if(nt&&on(.04))FX.foghorn(0,.5,.4,amb)}}
+    if(pl==='dock'){if(on(.22))T(0,.09,{f:R(280,420),f2:R(600,800),g:.07,p:R(-.6,.6),bus:amb});if(nt){if(on(.7))cricket();if(on(.22))frog()}else if(on(.35))bird()}
+    if(pl==='street'){if(on(.2*ppl+.04))traffic(.7);if(on(.17*ppl))stroll();if(on(.13*ppl))talk();if(on(.02))FX.horn(0,R(-.9,.9),.02,amb);if(on(nt?.35:.13))(nt?cricket:bird)()}
+    if(pl==='gas'){if(on(.24))traffic(.8);if(on(.07)){const s=pick([-1,1]);FX.car(0,on(.5),s,s*.2,.55,amb)}if(on(.1))stroll();if(on(.09))talk();if(on(.06))doorFar(R(-.7,.7));if(on(.04)){bell(0,1318,.02,-.6)}if(on(nt?.25:.07))(nt?cricket:bird)()}
+    if(pl==='store'){if(on(.13))traffic(.5,true);if(on(.13))stroll();if(on(.13))talk();if(on(.06))doorFar(R(.3,.8));if(on(.03))for(let i=0;i<9;i++)N(i*.13,.12,{f:R(500,1100),q:3,g:.12,p:-.7,a:.03,bus:amb})}
+    if(pl==='home'){tock^=1;N(0,.03,{f:tock?2100:1700,q:5,g:.14,p:.5,bus:amb});if(on(S.home==='bend'?.07:.2))traffic(.45,true);if(on(.02*ppl))doorFar(-.8)}
+    if(pl==='market'){if(on(.2))stroll();if(on(.13))cartRoll();if(on(.18))talk();if(on(.2))for(let i=0;i<Math.floor(R(1,5));i++)T(i*R(.7,.9),.1,{k:'square',f:1700,g:.022,p:.7,lp:3500,bus:amb});if(on(.018))pa(amb,.16);if(on(.06))N(0,.5,{k:'highpass',f:3000,g:.09,a:.08,p:R(-.6,.6),bus:amb});if(on(.03))bell(0,1318,.02,-.7)}
+    if(pl==='bank'){if(on(.2))typing();if(on(.14))stroll(.9,true);if(on(.12))talk({g:.13});if(on(.02))phone();if(on(.05)){N(0,.1,{k:'lowpass',f:600,g:.6,p:.4,bus:amb});N(.4,.3,{k:'highpass',f:2800,g:.05,a:.08,p:.4,bus:amb})}if(on(.07))traffic(.3,true)}
+    if(pl==='garage'){if(on(.2)){const p=R(-.7,.7),f=R(1500,2600);for(let i=0;i<3;i++){T(i*.16,.12,{f,g:.05,p,bus:amb});N(i*.16,.03,{f:2600,q:3,g:.1,p,bus:amb})}}if(on(.06))N(0,.9,{f:1900,q:1,g:.08,p:.7,a:.1,bus:amb});if(on(.1))traffic(.5,true);if(on(.1))talk();if(on(.09))stroll(.8)}
+    if(big){if(on(.36*(nt?.6:1)))traffic(1);if(on(.28*ppl))stroll();if(on(.2*ppl))talk();if(on(.05))FX.horn(0,R(-.9,.9),R(.015,.035),amb);if(on(.045))walkSignal();if(on(.008))siren();if(pl==='chi'&&on(.05))elTrain();if(on(nt?.05:.04))(nt?cricket:bird)()}
+    if(pl==='airport'){if(on(.25))stroll(.9,on(.5));if(on(.12))cartRoll();if(on(.15))talk();if(on(.05))pa(amb,.17);if(on(.05))N(0,5,{k:'lowpass',f:200,m:700,f2:180,g:.4,a:2,p:-.8,p2:.8,bus:amb})}
+    if(pl==='station'){if(on(.26))stroll(1,on(.5));if(on(.15))talk();if(on(.05))pa(amb,.17);if(on(.05))cartRoll();if(on(.04))[311,370,466].forEach(f=>T(0,1.1,{k:'sawtooth',f,g:.018,lp:900,a:.1,p:-.8,bus:amb}))}
+    if(pl==='cabin'){if(on(.1))talk({g:.13});if(on(.04))T(0,.9,{f:587,g:.05,bus:amb});if(on(.04))N(0,.4,{k:'highpass',f:2800,g:.07,a:.08,p:R(-.6,.6),bus:amb})}
+    if(pl==='train'){if(on(.12))talk({g:.15});if(on(.05))stroll(.5)}
+  },1000);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S&&!kbOn&&(!document.activeElement||document.activeElement===document.body))setTimeout(()=>head.focus(),150)});
+document.addEventListener('visibilitychange',()=>{if(!ctx)return;document.hidden?ctx.suspend().catch(()=>{}):ctx.resume().catch(()=>{})});
+for(const e of['pointerdown','touchend','click','keydown'])addEventListener(e,()=>{if(ctx&&ctx.state!=='running'&&!document.hidden)ctx.resume().catch(()=>{})},true);
+
+// ---------- screen: one message (gets focus, so it is read) and a list of real buttons ----------
+let items=[],quick=null,back=null,free=false,noteT=0,focT=0,lastSaid='';
+let head=$('msg'),spare=$('msg2');
+function say(t){lastSaid=t;clearTimeout(noteT);$('note').textContent='';noteT=setTimeout(()=>$('note').textContent=t,220)}
+function stat(){
+  $('place').textContent=S?PLACES[S.place].name:'Cedar Bend';
+  $('stat').textContent=S?`${DAYS[(day()-1)%7]}, day ${day()}, ${clock()}. ${cents(S.cash)}`:'';
+  draw();
+}
+// The keyboard box: a real text field, because an iPhone always sends keys to one. While it has the
+// keyboard, focus stays put and the game itself speaks each message and menu item.
+const kb=$('kb');let kbOn=false,kbAt=-1,kbT=0,kbSeen=0;
+const kbSay=t=>{clearTimeout(noteT);$('note').textContent='';noteT=setTimeout(()=>$('note').textContent=t,40)};
+const kbMark=()=>[...$('menu').children].forEach((b,i)=>b.classList.toggle('cur',kbOn&&i===kbAt));
+kb.addEventListener('focus',()=>{audio();const was=kbOn;kbOn=true;kbAt=-1;if(!was)kbSay('Keyboard control is on. Use the arrow keys to move, and Enter to choose. '+$('msg').ownerDocument.querySelector('h2:not([hidden])').textContent)});
+kb.addEventListener('blur',()=>{if(!$('form').children.length)kbOn=false;kbMark()});
+// Some setups deliver letters only as typed text, so listen for that as well, and keep the box empty
+kb.addEventListener('input',()=>{const c=kb.value.slice(-1);kb.value='';if(c&&Date.now()-kbSeen>80)kb.dispatchEvent(new KeyboardEvent('keydown',{key:c,bubbles:true,cancelable:true}))});
+// The element that has the keyboard is never removed until the new message has taken over,
+// because an iPhone can stop sending keys to a page whose focused element disappears.
+const stale=new Set();
+const retire=(els,now)=>els.forEach(el=>{if(!now&&el===document.activeElement){el.removeAttribute('id');el.onclick=null;el.style.cssText='position:absolute;opacity:0;pointer-events:none';stale.add(el)}else if(!stale.has(el))el.remove()});
+const sweep=()=>{stale.forEach(el=>el.remove());stale.clear()};
+let startAt=0;
+function show(msg,list,o={}){
+  onTitle=false;if(!o.keep)startAt=o.at>0?o.at:0;
+  if(!o.scene)list=[...list,{t:'Repeat the message',f:()=>say(lastSaid)}];
+  items=list;quick=o.q===false?null:list[0];back=o.back||null;free=!!o.free;stat();retire([...$('form').children].flatMap(x=>x.tagName==='LABEL'||x.tagName==='INPUT'||x.tagName==='TEXTAREA'?[x]:[...x.children,x]),o.nofocus);
+  if(o.form)$('form').append(...o.form);
+  const m=$('menu'),old=[...m.children].filter(b=>!stale.has(b));
+  // in-place update keeps the screen reader where it is
+  list.forEach((it,i)=>{const b=o.keep&&old[i]||document.createElement('button');b.type='button';b.id='m'+i;b.className=it===quick?'q':'';
+    if(b.firstChild?.data!==it.t||it===quick||b.children.length){b.textContent=it.t}
+    if(it===quick){b.setAttribute('aria-keyshortcuts','Shift+Enter');const s=document.createElement('small');s.ariaHidden='true';s.setAttribute('aria-hidden','true');s.textContent='Shift + Enter';b.append(s)}else b.removeAttribute('aria-keyshortcuts');
+    b.onclick=()=>{audio();try{window.focus()}catch(e){}it.f()};if(!(o.keep&&old[i]))m.append(b)});
+  if(kbOn){kbAt=o.keep?Math.min(kbAt,list.length-1):-1;kbMark()}
+  if(o.keep){old.slice(list.length).forEach(b=>{if(b===document.activeElement)$('m'+(list.length-1))?.focus();b.remove()});say(msg);return}
+  retire(old,o.nofocus);clearTimeout(noteT);$('note').textContent='';lastSaid=msg;
+  // Focusing the heading that already has focus says nothing, so swap between two of them.
+  [head,spare]=[spare,head];const h=head,was=spare;h.textContent=msg;h.hidden=false;h.style.cssText='';clearTimeout(focT);
+  if(o.nofocus){was.hidden=true;sweep();return}
+  if(kbOn){was.hidden=true;const f=o.form&&$('form').querySelector('input,textarea');if(f)f.focus();else if(document.activeElement!==kb)kb.focus();sweep();say(msg);return}
+  if(document.activeElement===was)was.style.cssText='position:absolute;opacity:0;pointer-events:none';else was.hidden=true;
+  focT=setTimeout(()=>{const a=document.activeElement;
+    if(!(a&&/INPUT|TEXTAREA/.test(a.tagName)&&!stale.has(a))){h.focus();if(document.activeElement!==h)say(msg)}
+    was.hidden=true;was.style.cssText='';sweep()},70);
+}
+// timed scenes that can be skipped
+let waiters=[],sleeping=false;
+const wait=ms=>skipping?Promise.resolve():new Promise(r=>{const w={r,id:setTimeout(()=>{waiters=waiters.filter(x=>x!==w);r()},ms)};waiters.push(w)});
+function skip(){if(skipping)return;skipping=true;if(ctx)newBus();waiters.splice(0).forEach(w=>{clearTimeout(w.id);w.r()})}
+async function scene(msg,label,fn){show(msg,[{t:label,f:skip}],{q:false,back:skip,scene:true});await fn();skipping=false}
+const tell=t=>{if(!skipping)say(t)};
+
+// ---------- places ----------
+const PLACES={
+  home:{get name(){return 'Your '+homeWord()},indoor:true,floor:'wood',get where(){return 'your '+homeWord()},far:5,
+    look:()=>(S.home==='bend'?`Your ${homeWord()}. `:`Your ${homeWord()} in ${CITIES[S.home].n}. `)+(night()?'The street is quiet outside and the kitchen clock is ticking.':'Daylight in the window and a clock ticking in the kitchen.'),
+    menu:()=>[{t:hour()>=18||hour()<6||S.energy<40?'Go to bed':'Take a nap',f:()=>bed_()},{t:'Cook at the stove',f:cook},{t:'Open the fridge',f:()=>storage('fridge')},{t:'Open the pantry',f:()=>storage('pantry')},{t:'Change your clothes',f:closet},...(S.things.length?[{t:'Use something in your home',f:useThings}]:[]),...(S.rent?[{t:'Pay the rent, '+cents(S.rent),f:rent}]:[])]},
+  street:{name:'Main Street',floor:'pavement',where:'Main Street',far:0,
+    look:()=>night()?'Main Street. The shop lights are low and crickets are out.':'Main Street. A few cars roll by. Everything in town is close to here.',menu:()=>carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')},{t:'Travel out of town',f:travelMenu}]:[]},
+  gas:{get name(){return local().gas},floor:'pavement',where:'the gas station',far:10,
+    look:()=>`${local().gas}, the gas station. Open all day and all night. The manager needs a cashier and a pump attendant.`,
+    menu:()=>[{t:'Work a shift as cashier',f:()=>startShift('cashier')},{t:'Work a shift as pump attendant',f:()=>startShift('pump')},{t:'Buy a snack',f:()=>shop(['coffee','sandwich','apple','donut','chips','cookies','water','soda'],'The snack counter.')},{t:'Use the cash machine',f:atm}]},
+  market:{get name(){return local().market},indoor:true,floor:'pavement',where:'the market',far:5,open:[7,21],
+    look:()=>`${local().market}. Groceries up front, and a counter at the back that buys fresh fish.`,
+    menu:()=>[...cartItems(),{t:'Shop for groceries',f:()=>groceries()},{t:S.fish.length?'Sell your fish':'Ask about selling fish',f:sellFish},{t:S.ice?`Sell your ice, ${cents(S.ice*200)}`:'Ask about selling ice',f:sellIce}]},
+  dock:{get name(){return local().dock},floor:'wood',get where(){return local().water},far:15,
+    look:()=>`${cap(local().water)}. ${night()?local().night:local().day}`,
+    menu:()=>[{t:'Cast your line',f:fish}]},
+  garage:{get name(){return local().garage},indoor:true,floor:'pavement',where:'the cab and auto shop',far:5,
+    look:()=>`${local().garage}. Wrenches clank in the back, a taxi radio crackles, and there are used cars on the lot. You can drive their taxi without owning a car.`,
+    menu:()=>[{t:'Drive a taxi shift',f:()=>startShift('taxi')},{t:S.car?'Trade in your car':'Buy a car',f:garage}]},
+  bank:{get name(){return local().bank},indoor:true,floor:'pavement',where:'the bank',far:5,open:[8,18],
+    look:()=>`${local().bank}. It is cool and hushed, with a teller at the counter. You have ${cents(S.cash)} on you and ${cents(S.bank)} in the bank.`,
+    menu:()=>[{t:'Deposit money',f:()=>money('in')},{t:'Withdraw money',f:()=>money('out')},{t:S.auto?'Rent autopay is on. Change it':'Set up rent autopay',f:autoMenu}]}
+  ,beach:{name:'MacKerricher State Park',floor:'sand',where:'MacKerricher State Park',far:25,
+    look:()=>`MacKerricher State Park, just north of town. ${night()?'Waves roll onto the dark beach':'Waves roll onto the beach while gulls call overhead'}. A giant whale skeleton stands near the entrance.`,
+    menu:()=>[{t:'Touch the whale skeleton',f:whale},{t:'Walk along the beach',f:beachWalk},{t:'Listen for whales at the point',f:whaleListen},recordHere('The beach at MacKerricher State Park','surf')]},
+  pigeon:{name:'Pigeon Point',floor:'gravel',where:'Pigeon Point lighthouse',far:60,
+    look:()=>`Pigeon Point. A tall white lighthouse stands on the cliff, with waves crashing on the rocks below. ${night()?'The windows of the hostel glow beside it.':'The hostel is right beside it, in the old lighthouse keepers\' quarters.'}`,
+    menu:()=>[{t:'Tour the lighthouse',f:lighthouse},{t:'Spend the night in the hostel, $35',f:hostel},{t:'Hear the story of the point',f:()=>say('In 1853, a sailing ship called the Carrier Pigeon was lost on the rocks here in the fog. People named the point after the ship, and later built this lighthouse to keep other ships safe.')},recordHere('Pigeon Point lighthouse','light')]}
+  ,mall:{get name(){return cap(local().mall)},indoor:true,floor:'pavement',get where(){return local().mall},far:10,open:[9,21],
+    look:()=>`${cap(local().mall)}. Shoppers stroll by, music drifts from the stores, and something smells good in the food court.`,
+    menu:()=>[{t:'Clothing store',f:clothing},{t:'Home store',f:homeStore},{t:'Food court',f:()=>shop(FOODCOURT,'The food court.')}]},
+  hard:{get name(){return local().hard},indoor:true,floor:'pavement',where:'the hardware store',far:10,open:[7,20],
+    look:()=>`${local().hard}. It smells like fresh lumber, and a saw whines in the back.`,
+    menu:()=>[{t:'Shop for building supplies',f:hardware},{t:S.lot?'Ask about land':'Buy land to build a house on',f:buyLand}]},
+  woods:{get name(){return 'The woods near '+CITIES[cityOf()].n},floor:'gravel',where:'the woods',far:20,
+    look:()=>night()?'The woods outside town. An owl calls, and crickets sing all around you.':'The woods outside town. Birds sing, leaves rustle, and there are fallen trees and rocky ground all around.',
+    menu:()=>[{t:'Chop wood for lumber',f:chopWood},{t:'Dig for stone',f:digStone}]},
+  caves:{name:'Shoshone Ice Caves',floor:'rock',where:'the Shoshone Ice Caves',far:60,
+    look:()=>'The Shoshone Ice Caves. Pigeons coo near the entrance. You are inside a long lava tube where the ice never melts. Your breath hangs in the cold air, and every sound echoes.',
+    menu:()=>[{t:'Gather ice',f:chipIce},{t:'Take the guided tour, $15',f:caveTour},{t:'Hear the story of the caves',f:()=>say('Long ago, lava flowed through here and left a hollow tube. Cold air got trapped inside and froze the water into a floor of ice. In the 1880s, the town of Shoshone got its ice from this cave, so people could have cold drinks in the middle of the desert.')}]},
+  lot:{name:'Your building lot',floor:'gravel',where:'your building lot',far:10,look:()=>lotLook(),
+    menu:()=>S.stage>=STAGES.length?(S.inHouse?[]:[{t:`Move into your house, movers cost ${short(MOVE)}`,f:moveIn}]):[{t:'Build '+STAGES[S.stage].n,f:build}]}
+};
+function here(msg){
+  mood=null;muffle(false);
+  if(S.place!=='market'&&cartKeys().length){cart={};S.news.push('You left your cart behind at the market, so you were not charged for it.')}
+  const p=PLACES[S.place],away=unpack_();msg=[msg||p.look()+(!p.indoor&&S.place!=='caves'&&wx()==='rainy'?' It is raining.':'')+away,...S.news].join(' ');S.news=[];save();ambience();
+  const own=p.menu(),walk=p.city?[]:[{t:carHere()?'Drive somewhere':'Walk somewhere',f:walkMenu}];
+  show(msg,[...own,...walk,...(S.place==='street'?leaseItem():[]),{t:'Eat or drink',f:eatMenu},{t:'Use your phone',f:phone_},{t:'Check yourself and your pack',f:pack},{t:'Settings, saving and help',f:options}],{free:true});
+}
+const minutes=k=>{const d=Math.abs(PLACES[k].far-PLACES[S.place].far),f=FAR[k]||FAR[S.place];return f?f.min:carHere()?Math.max(2,Math.round(d/3)):Math.max(5,d)};
+const go_=k=>{const m=minutes(k);return carHere()?drive(k,m):FAR[k]||FAR[S.place]?tour(k,m):walk(k,m)};
+const SHOPS=['gas','market','bank','mall','hard','garage'];
+function walkMenu(){
+  const b=()=>here(),row=k=>({t:`${cap(PLACES[k].where)}, ${hrs(minutes(k))}${FAR[k]&&!carHere()?`, tour bus ${short(FAR[k].c)} round trip`:''}`,f:()=>go_(k)}),near=a=>a.filter(k=>k!==S.place).map(row);
+  const sub=(title,a)=>()=>show(title,[...near(a),{t:'Back',f:walkMenu}],{q:false,back:walkMenu});
+  show('Where to?',[...near([...(S.home===cityOf()?['home']:[]),hub()]),{t:'Shops and businesses',f:sub('Which one?',SHOPS)},{t:'Outdoors',f:sub('Where outdoors?',['dock','woods',...(cityOf()==='twin'?['caves']:cityOf()==='brag'?['beach','pigeon']:[]),...(S.lot===cityOf()?['lot']:[])])},
+    ...(S.home===cityOf()?[]:[{t:`Home to your ${homeWord()} in ${CITIES[S.home].n}`,f:goHome}]),{t:cityOf()==='bend'?'Out of town':'Travel to another city',f:travelMenu},{t:'Stay here',f:b}],{q:false,back:b});
+}
+async function tour(k,min){
+  const out=!!FAR[k],o=FAR[k]||FAR[S.place];if(out&&!payAny(o.c)){say(`The tour bus is ${short(o.c)}. ${purse()}`);return}
+  const to=PLACES[k];if(closed(to,min))return;const city=S.loc=cityOf();
+  await scene(out?o.go:'You ride the tour bus back to town.','Skip the ride',async()=>{if(PLACES[S.place].indoor){FX.door();await wait(900)}FX.air();await wait(900);await steps(3,'wood');FX.air();S.place=city;ambience();muffle(true);await wait(900);FX.cruise(0,14,true);await wait(5000);if(out)tell(o.line);await wait(9200);muffle(false);FX.air();await wait(1000);if(out){S.place=k;ambience();await steps(6,o.floor)}});
+  pass(min);S.place=k;here();
+}
+function closed(to,min){
+  const h=Math.floor((S.t+min)%1440/60),b=()=>here();if(!to.open||(h>=to.open[0]&&h<to.open[1]))return false;
+  show(`${cap(to.where)} is closed right now. It is open from ${to.open[0]} in the morning until ${to.open[1]-12} in the evening.${to===PLACES.bank?' The cash machine at the gas station works all night.':''}`,[{t:'Back',f:b}],{back:b});return true;
+}
+async function walk(k,min){
+  const from=PLACES[S.place],to=PLACES[k];
+  if(closed(to,min))return;
+  S.loc=cityOf();const mid=hub();
+  await scene(`You set off for ${to.where}.`,'Skip the walk',async()=>{
+    if(from.indoor){for(let i=0;i<3;i++)FX.step(i*.55,from.floor,i%2);await wait(1700);FX.door();await wait(850);S.place=mid;ambience()}
+    for(let i=0;i<8;i++){FX.step(0,(k==='dock'||to.floor==='gravel')&&i>3?'gravel':'pavement',i%2);await wait(540)}
+    if(to.indoor){k==='market'||k==='hard'?FX.shopbell():FX.door();await wait(900)}
+    pass(min);S.place=k;S.energy=clamp(S.energy-1,0,100);ambience();
+    for(let i=0;i<3;i++){FX.step(0,to.floor,i%2);await wait(520)}
+  });
+  here();
+}
+
+// ---------- cars, highway and real cities ----------
+const CARS={ // cents, gas per mile in cents, extra tip steps on rideshare
+ hatch:{n:'used hatchback',c:25000,gas:8,x:0,d:'It is small and cheap on gas.'},
+ sedan:{n:'comfortable sedan',c:50000,gas:10,x:2,d:'Riders tip better in it.'},
+ suv:{n:'roomy SUV',c:90000,gas:14,x:4,d:'Riders tip best in it, but it uses more gas.'}};
+// Each spot: name, what it is like, sound
+const CITIES={
+ bend:{rent:7000,n:'Cedar Bend',st:'',pay:1,spots:[['the market'],['the bank'],['the river dock'],['the library'],['the high school'],['the medical clinic']]},
+ twin:{rent:8000,n:'Twin Falls',st:'Idaho',pay:1.1,look:'High desert country on the edge of the Snake River Canyon.',spots:[
+  ['Shoshone Falls','The Snake River thunders over a wide horseshoe of rock. It drops farther than Niagara Falls.','water'],
+  ['the Perrine Bridge','A tall steel arch over the Snake River Canyon. Wind rushes up from the river far below.','wind'],
+  ['downtown Twin Falls','Old brick storefronts, coffee shops and people out for a stroll.','crowd'],
+  ['the College of Southern Idaho','Students cross the lawns between classes and birds chatter in the trees.','birds'],
+  ['Magic Valley Mall','Shoppers wander past the stores and voices echo off the tile.','mall'],
+  ['Magic Valley Regional Airport','A small, friendly airport. A plane climbs away over the farmland.','plane']]},
+ slc:{rent:11000,n:'Salt Lake City',st:'Utah',pay:1.2,look:'Wide streets, with the Wasatch Mountains rising to the east.',spots:[
+  ['Temple Square','The historic heart of the city. Footsteps and quiet voices drift by.','crowd'],
+  ['the Utah State Capitol','A great domed building on a hill, looking down over the whole valley.','wind'],
+  ['Liberty Park','Tall shade trees, a pond and ducks looking for a snack.','birds'],
+  ['the University of Utah','A busy campus up against the foothills.','birds'],
+  ['the Natural History Museum of Utah','Dinosaur bones and hushed halls on the edge of the mountains.','hall'],
+  ['Salt Lake City International Airport','Jets roar off toward the Great Salt Lake.','plane']]},
+ den:{rent:12000,n:'Denver',st:'Colorado',pay:1.3,look:'The Mile High City. The air is thin and dry, and the Rocky Mountains line the west.',spots:[
+  ['Union Station','A grand old train hall with a train rolling in out back.','train'],
+  ['Red Rocks Amphitheatre','Open-air seats between two giant slabs of red stone. Even a whisper carries.','wind'],
+  ['the Denver Zoo','Birds call and children laugh along the paths.','birds'],
+  ['Larimer Square','Old brick buildings with music and chatter spilling out of the restaurants.','crowd'],
+  ['the Denver Art Museum','Cool, quiet galleries inside a building full of sharp angles.','hall'],
+  ['Denver International Airport','A roof of white peaks like the mountains, and jets overhead.','plane']]},
+ oma:{rent:9000,n:'Omaha',st:'Nebraska',pay:1.1,look:'A friendly river city on the Missouri.',spots:[
+  ['the Henry Doorly Zoo','One of the best-known zoos in the country, with an indoor jungle full of birds.','birds'],
+  ['the Old Market','Cobblestone streets, brick warehouses, and people heading in to dinner.','crowd'],
+  ['the Durham Museum','A restored railroad station where you can almost hear the old trains.','train'],
+  ['the Bob Kerrey Pedestrian Bridge','A curving footbridge over the Missouri River into Iowa. The river slides by underneath.','water'],
+  ['Joslyn Art Museum','Marble halls and soft footsteps.','hall'],
+  ['Eppley Airfield','A busy airport beside the river.','plane']]},
+ chi:{rent:15000,n:'Chicago',st:'Illinois',pay:1.5,look:'Skyscrapers, lake wind, and trains rattling by overhead.',spots:[
+  ['Navy Pier','A long pier out over Lake Michigan. Waves slap the pilings and gulls circle.','water'],
+  ['Millennium Park','Crowds gather around the giant shiny sculpture everyone calls the Bean.','crowd'],
+  ['Willis Tower','You ride the elevator up more than a hundred floors. The wind hums against the glass.','wind'],
+  ['Wrigley Field','The old brick ballpark with ivy on the walls. The crowd is buzzing.','crowd'],
+  ['Lincoln Park Zoo','A free zoo near the lakefront, full of bird calls.','birds'],
+  ['the Art Institute of Chicago','Bronze lions guard the door, and the galleries inside are hushed.','hall'],
+  ['Chicago Union Station','A train rumbles in under the great hall.','train'],
+  ["O'Hare International Airport",'One of the busiest airports in the world. Another jet takes off every minute or so.','plane']]}
+};
+CITIES.brag={rent:10000,n:'Fort Bragg',st:'California',pay:1.2,look:'A small, breezy town on the bluffs above the Pacific Ocean. The air smells of salt and redwood.',spots:[
+  ['Glass Beach','Bits of old glass, tumbled smooth and round by the waves, click softly under the surf. Look and touch, but leave the glass for the next person.','surf'],
+  ['Noyo Harbor','Fishing boats creak at the dock, and sea lions bark for scraps.','seals'],
+  ['the Skunk Train depot','An old logging railroad that runs into the redwoods. The whistle echoes through town.','train'],
+  ['the Mendocino Coast Botanical Gardens','Paths wind through flowers all the way to the ocean bluffs, and birds sing in the pines.','birds'],
+  ['the Pudding Creek Trestle','A tall wooden train bridge, now a walking path high above the beach.','surf'],
+  ['the Point Cabrillo Light Station','A little lighthouse out on a grassy headland, with waves booming in the sea caves below.','light']]};
+// Highway legs: miles, minutes, what you pass on the way
+const ROADS=[
+ ['bend','twin',20,30,'You cross high over the Snake River on the Perrine Bridge.'],
+ ['twin','slc',220,195,'The road runs down through open country, and the mountains close in near Ogden.'],
+ ['slc','den',520,480,'Mile after mile of windy Wyoming high plains.'],
+ ['den','oma',540,480,'You roll across Nebraska, past cornfields and grain silos.'],
+ ['oma','chi',470,420,'You pass through Iowa and cross the wide Mississippi River.'],
+ ['brag','twin',780,780,'The road crosses the Nevada desert and the high Sierra, and winds through tall redwoods near the coast.']];
+// Every city has the same kinds of places, with its own names and its own fishing water
+// Fish: name, smallest and biggest in pounds, cents per pound
+const LOCAL={
+ bend:{mall:'the Cedar Bend Mall',hard:'Cedar Bend Hardware',gas:'Bend Fuel and Snacks',market:'River Street Market',bank:'Cedar Bend Savings Bank',garage:'Cedar Bend Cab and Auto',dock:'River dock',water:'the river dock',
+  day:'Water laps at the posts and birds call from the trees. You are standing right at the edge.',night:'Water laps at the posts, with crickets and frogs along the bank.',
+  fish:[['sunfish',.3,.9,300],['perch',.5,1.8,320],['trout',1,4.5,400],['bass',1.5,6,350],['catfish',3,12,220]]},
+ twin:{mall:'Magic Valley Mall',hard:'Canyon Rim Hardware',gas:'Canyon Rim Fuel',market:'Canyon Rim Market',bank:'Canyon Rim Savings Bank',garage:'Canyon Rim Cab and Auto',dock:'Centennial Waterfront Park',water:'Centennial Waterfront Park on the Snake River',
+  day:'You are on a dock at the bottom of the Snake River Canyon. Water slides past, and birds echo off the high rock walls.',night:'You are on a dock at the bottom of the canyon. The dark water slides past, and crickets echo off the high rock walls.',
+  fish:[['rainbow trout',1,5,400],['rainbow trout',1,5,400],['smallmouth bass',1,4,350],['channel catfish',2,10,220],['yellow perch',.4,1.2,320]],giant:1},
+ slc:{mall:'City Creek Center',hard:'Wasatch Hardware',gas:'Wasatch Fuel Stop',market:'Wasatch Fresh Market',bank:'Wasatch Savings Bank',garage:'Wasatch Cab and Auto',dock:'Jordan River',water:'the Jordan River',
+  day:'You are on a fishing platform. Water ripples by, birds call from the reeds, and the city hums behind you.',night:'You are on a fishing platform. Crickets sing in the reeds and the city hums behind you.',
+  fish:[['channel catfish',2,9,220],['white bass',.6,2,350],['carp',3,14,100],['rainbow trout',1,3,400]]},
+ den:{mall:'Cherry Creek Shopping Center',hard:'Mile High Hardware',gas:'Mile High Fuel Stop',market:'Mile High Fresh Market',bank:'Mile High Savings Bank',garage:'Mile High Cab and Auto',dock:'South Platte River',water:'the South Platte River',
+  day:'You are on a wooden platform, right in the middle of the city. Water runs by and traffic murmurs beyond the trees.',night:'You are on a wooden platform. The city glows and murmurs beyond the trees.',
+  fish:[['rainbow trout',1,4,400],['brown trout',1,5,420],['smallmouth bass',1,4,350],['walleye',1.5,6,450],['carp',4,16,100]]},
+ oma:{mall:'Westroads Mall',hard:'Old River Hardware',gas:'Old River Fuel Stop',market:'Old River Fresh Market',bank:'Old River Savings Bank',garage:'Old River Cab and Auto',dock:'Missouri River',water:'the Missouri River',
+  day:'You are on a dock over the wide water. The current tugs at the posts and birds call from the cottonwoods.',night:'You are on a dock over the wide water. The current tugs at the posts, with crickets and frogs along the bank.',
+  fish:[['channel catfish',2,10,220],['flathead catfish',5,25,200],['walleye',1.5,6,450],['freshwater drum',1.5,8,180],['carp',4,15,100]]},
+ brag:{mall:'the downtown Fort Bragg shops',hard:'Headlands Hardware',gas:'Headlands Fuel Stop',market:'Headlands Fresh Market',bank:'Headlands Savings Bank',garage:'Headlands Cab and Auto',dock:'Noyo Harbor',water:'Noyo Harbor',
+  day:'You are on a pier where the Noyo River meets the ocean. Boats creak, gulls cry, and a sea lion barks now and then.',night:'You are on a pier where the Noyo River meets the ocean. Boats creak in the dark, and a foghorn sounds far away.',
+  fish:[['rockfish',1,5,450],['lingcod',4,18,350],['king salmon',6,20,420],['surfperch',.6,2.5,350],['cabezon',2,9,380]]},
+ chi:{mall:'the Magnificent Mile shops',hard:'Lakeshore Hardware',gas:'Lakeshore Fuel Stop',market:'Lakeshore Fresh Market',bank:'Lakeshore Savings Bank',garage:'Lakeshore Cab and Auto',dock:'Montrose Harbor',water:'Montrose Harbor on Lake Michigan',
+  day:'You are at the edge of Lake Michigan. Waves slap the harbor wall, gulls cry, and the city hums behind you.',night:'You are at the edge of Lake Michigan. Waves slap the harbor wall and the city glows behind you.',
+  fish:[['yellow perch',.4,1.5,500],['smallmouth bass',1,5,350],['coho salmon',2,8,500],['king salmon',6,20,420],['steelhead trout',3,10,450]]}};
+const local=()=>LOCAL[cityOf()];
+const cityOf=()=>CITIES[S.place]?S.place:S.place==='home'?S.home:S.loc,hub=()=>cityOf()==='bend'?'street':cityOf(), full=k=>CITIES[k].n+(CITIES[k].st?', '+CITIES[k].st:'');
+const cap=t=>t[0].toUpperCase()+t.slice(1);
+const hrs=m=>{const h=Math.floor(m/60),r=m%60;return [h?count(h,'hour','hours'):'',r?r+' minutes':''].filter(Boolean).join(' and ')};
+// Pays from pocket first, then the bank covers the rest
+function payAny(c){if(S.cash+S.bank<c)return false;const a=Math.min(S.cash,c);S.cash-=a;S.bank-=c-a;return true}
+for(const k in CITIES)if(k!=='bend'){const c=CITIES[k];PLACES[k]={name:full(k),floor:'pavement',where:'downtown '+c.n,far:0,city:true,
+  look:()=>`${full(k)}. ${c.look}`,
+  menu:()=>S.home===k?[...work(),{t:'Go home to your '+homeWord(),f:()=>go_('home')},...town()]:[...work(),{t:`Go home to ${CITIES[S.home].n}`,f:goHome},...town(),
+    {t:'Sleep at a motel, $30',f:motel},carHere()?{t:'Sleep in your car, free',f:()=>bed_('car')}:{t:'Sleep on a bench at the station, free',f:()=>bed_('bench')},...leaseItem()]}}
+const work=()=>[...(carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')}]:[]),{t:'Drive a taxi shift',f:()=>startShift('taxi')}];
+const town=()=>[{t:carHere()?'Drive around town':'Walk around town',f:walkMenu},{t:'See the sights',f:sights},{t:'Travel to another city',f:travelMenu}];
+// ---------- where you live, and getting back there ----------
+const MOVE=5000;
+const leaseItem=()=>{const k=cityOf();return S.home===k?[]:[{t:`Move here. Apartments are ${cents(CITIES[k].rent).replace('.00','')} a week`,f:lease}]};
+const moving=()=>scene('The movers carry in your things.','Skip the moving',async()=>{FX.paper();await wait(700);FX.air();await wait(900);FX.door();await wait(900);for(let i=0;i<3;i++){await steps(3,'wood',430);N(0,.2,{k:'lowpass',f:350,g:1.6});await wait(500)}FX.door();await wait(800);FX.good();await wait(500)});
+function lease(){
+  const k=cityOf(),c=CITIES[k],old=CITIES[S.home].n,owe=S.rent,total=MOVE+owe,b=()=>here();
+  const go=async()=>{
+    if(!payAny(total)){FX.wrong();say(`Moving costs ${cents(total)}. ${purse()} Work a shift or two and come back.`);return}
+    S.rent=0;S.home=k;S.inHouse=false;
+    await moving();
+    pass(120);S.place='home';here(`Welcome to your new home in ${full(k)}! Your bed, your stove and all your things are here. Rent is ${cents(c.rent)} a week, next due on day ${S.rentDay}. ${S.auto?'Autopay is still on.':'Autopay is off.'} ${purse()}`)};
+  show(`You can rent an apartment in ${full(k)} for ${cents(c.rent)} a week. The movers cost ${cents(MOVE)} and bring everything from ${old}.${owe?` You would also pay the ${cents(owe)} you owe on your old place, so ${cents(total)} altogether.`:''} ${S.inHouse?`Your ${old} house stays yours, and you can move back into it any time.`:`You would give up your ${old} apartment, but you can always move back.`} ${purse()}`,[{t:`Move in, ${cents(total).replace('.00','')}`,f:go},{t:'Back',f:b}],{q:false,back:b});
+}
+// Cheapest way through flights and the shuttle
+function airRoute(from,to){
+  let best=null;const E=[...FLY.map(f=>[f[0],f[1],f[2]+90,f[3],1]),['bend','twin',40,500,0]];
+  const go=(at,seen,min,c,n)=>{if(at===to){if(n&&(!best||c<best.c))best={min,c,n};return}
+    for(const e of E)for(const[a,b]of[[e[0],e[1]],[e[1],e[0]]])if(a===at&&!seen.includes(b))go(b,[...seen,b],min+e[2],c+e[3],n+e[4])};
+  go(from,[from],0,0,0);return best;
+}
+function goHome(){
+  const at=cityOf(),k=S.home,find=(a,seen)=>{if(a===k)return[];for(const e of ROADS)for(const n of[e[0]===a?e[1]:e[1]===a?e[0]:null])if(n&&!seen.includes(n)){const q=find(n,[...seen,n]);if(q)return[e,...q]}return null},legs=find(at,[at])||[],b=()=>S.place!==hub()?walkMenu():here();
+  const mi=legs.reduce((a,l)=>a+l[2],0),min=legs.reduce((a,l)=>a+l[3],0),o=[],air=airRoute(at,k),nights=Math.floor((min-1)/600);
+  if(carHere()){const gas=Math.max(200,Math.round(mi*CARS[S.car].gas/100)*100),t=min+nights*540;o.push({t:`Drive your car, ${mi} miles, ${hrs(t)}${nights?' with sleep stops':''}, ${short(gas)} for gas`,f:()=>ride('car',gas,t)})}
+  if(air)o.push({t:`Fly, ${hrs(air.min)} in all, ${short(air.c)}`,f:()=>{if(S.cash+S.bank<air.c){say(`The tickets are ${short(air.c)}. ${purse()}`);return}fly({k,min:air.min-90,c:air.c,home:true})}});
+  const fare=Math.max(500,Math.round(mi*.08)*100),bt=Math.round((min*1.3+10)/5)*5;o.push({t:`Take the bus, ${hrs(bt)}, ${short(fare)}`,f:()=>ride('bus',fare,bt)});
+  const ride=async(how,c,t)=>{
+    if(S.cash+S.bank<c){say(`That costs ${short(c)}. ${purse()} A taxi shift will earn you the rest.`);return}payAny(c);
+    await scene(how==='car'?`You point the car toward home in ${CITIES[k].n}.`:`You climb aboard the bus home to ${CITIES[k].n}.`,'Skip the trip',async()=>{
+      if(how==='car'){FX.cardoor(0,-.2);FX.ignition(.8);await wait(2200)}else{FX.air();await wait(900);await steps(3,'wood');FX.air();await wait(1100)}
+      S.place=at==='bend'?'street':at;ambience();muffle(true);
+      for(const l of legs){const d=legs.length>2?12:18;FX.cruise(0,d,true);await wait(d*400);tell(l[4]);await wait(d*600)}
+      how==='car'?FX.cardoor(0,-.2):FX.air();muffle(false);await wait(1000);await steps(4,'pavement');FX.door();await wait(900)});
+    pass(t);if(how==='car')S.carAt=k;S.hunger=Math.min(S.hunger,60);S.energy=clamp(S.energy-Math.min(25,Math.round(t/60*3)),10,100);S.place='home';
+    here(`You are home! ${PLACES.home.look()} It is ${clock()}. ${t>600?'You had a bite to eat along the way. ':''}${parked()}`)};
+  show(`How would you like to get home to ${full(k)}? Whichever you pick takes you all the way to your door. ${o.length>1&&carHere()?'If you do not drive, your car stays parked here. ':parked()}${purse()}`,[...o,{t:'Back',f:b}],{q:false,back:b});
+}
+function garage(){
+  if(S.car&&!carHere()){here(`They would love to look at your car, but it is parked in ${CITIES[S.carAt].n}. Bring it back first.`);return}
+  const list=Object.keys(CARS).filter(k=>k!==S.car),trade=S.car?CARS[S.car].c/2:0,b=()=>here();
+  show(`${S.car?`You drive a ${CARS[S.car].n}. They will take it in trade for ${cents(trade)}, already taken off these prices. `:'Three cars are on the lot. '}${purse()}`,
+    [...list.map(k=>{const p=Math.max(0,CARS[k].c-trade);return{t:`${cap(CARS[k].n)}, ${cents(p).replace('.00','')}. ${CARS[k].d}`,f:()=>buyCar(k,p)}}),{t:'Back',f:b}],{q:false,back:b});
+}
+function buyCar(k,p){
+  if(!payAny(p)){FX.wrong();say(`You need ${cents(p-S.cash-S.bank)} more for that one. ${purse()} Taxi shifts here pay well.`);return}
+  S.car=k;S.carAt=cityOf();FX.till();FX.ignition(1);
+  here(`The keys are yours! You now own a ${CARS[k].n}. You can drive around town, take the highway to other cities, and drive for rideshare. ${purse()}`);
+}
+async function drive(k,min){
+  const from=PLACES[S.place],to=PLACES[k];
+  if(closed(to,min))return;
+  S.loc=cityOf();const mid=hub();
+  await scene(`You drive to ${to.where}.`,'Skip the drive',async()=>{
+    if(from.indoor){FX.door();await wait(900)}S.place=mid;ambience();FX.cardoor(0,-.2);FX.ignition(.8);muffle(true);await wait(2100);FX.cruise(0,5.5);await wait(1200);FX.blinker();await wait(4400);muffle(false);FX.cardoor(0,-.2);await wait(800);
+    if(to.indoor){k==='market'||k==='hard'?FX.shopbell():FX.door();await wait(900)}});
+  pass(min);S.place=k;ambience();here();
+}
+function highway(){
+  const at=cityOf(),b=travelMenu;
+  const legs=ROADS.filter(r=>r[0]===at||r[1]===at).map(r=>({k:r[0]===at?r[1]:r[0],mi:r[2],min:r[3],see:r[4],gas:Math.max(200,Math.round(r[2]*CARS[S.car].gas/100)*100)}));
+  show(`Which way? Your ${CARS[S.car].n} will stop for gas by itself, and the price is included. ${purse()}`,[...legs.map(l=>({t:`${full(l.k)}. ${l.mi} miles, ${hrs(l.min)}, ${cents(l.gas).replace('.00','')} for gas`,f:()=>trip(l)})),{t:'Back',f:b}],{q:false,back:b});
+}
+async function trip(l){
+  const tired=Math.round(l.min/60*4);
+  if(S.energy<tired+5){say(`You are too tired for that drive. You need ${tired+5} energy and have ${Math.round(S.energy)}. Get some sleep or have a coffee first.`);return}
+  if(S.cash+S.bank<l.gas){say(`You need ${cents(l.gas)} for gas. ${purse()} Give some rides to earn it.`);return}
+  payAny(l.gas);
+  await scene(`You head for ${full(l.k)}.`,'Skip the drive',async()=>{
+    if(PLACES[S.place].indoor){FX.door();await wait(900)}S.place=cityOf()==='bend'?'street':cityOf();ambience();
+    FX.cardoor(0,-.2);FX.ignition(.8);muffle(true);await wait(2200);FX.blinker();const d=l.min>100?20:12;FX.cruise(0,d,true);
+    await wait(d*450);tell(l.see);await wait(d*550-900);FX.blinker();await wait(1200)});
+  pass(l.min);if(l.min>600)S.hunger=Math.min(S.hunger,60);S.energy=clamp(S.energy-tired,0,100);S.place=l.k==='bend'?'street':l.k;S.carAt=l.k;
+  here(`${l.k==='bend'&&S.home==='bend'?'Home again.':'You made it!'} ${PLACES[S.place].look()} It is ${clock()}. Gas cost ${cents(l.gas)}.`);
+}
+function sights(){
+  const c=CITIES[S.place],b=()=>here();
+  show(`What would you like to see in ${c.n}?`,[...c.spots.map(p=>({t:cap(p[0]),f:async()=>{
+    await scene(`You ${carHere()?'drive':'ride'} over to ${p[0]}.`,'Skip the drive',async()=>{FX.ignition();muffle(true);await wait(1300);FX.cruise(0,4.5);await wait(4600);muffle(false);FX.cardoor(0,-.2);await wait(900)});
+    pass(60);S.energy=clamp(S.energy-2,0,100);save();ambience();FX.spot(p[2]);
+    show(`${cap(p[0])}. ${p[1]}`,[{t:'Stay and listen a while',f:()=>{FX.spot(p[2]);say('You take it all in.')}},{t:'Record this sound on your phone',f:()=>{const n=`${cap(p[0])}, ${c.n}`;if(!S.rec.some(x=>x.n===n))S.rec.push({n,k:p[2]});save();FX.ping();say('Saved to your sound memories. Play it any time from your phone.')}},{t:'See something else',f:sights},{t:`Head back into ${c.n}`,f:b}],{back:b})}})),{t:'Back',f:b}],{q:false,back:b});
+}
+function motel(){if(!payAny(3000)){say(`A room is $30. ${purse()} There is also a free place to sleep in the menu.`);return}bed_('motel')}
+// Rideshare and taxi: hear the place, pick it from the menu, and the car does the rest
+function rider(lead){
+  const who=W.who[W.n],c=CITIES[cityOf()],taxi=W.job==='taxi';let i;do i=Math.floor(R(0,c.spots.length));while(i===W.last);W.last=i;
+  const to=c.spots[i][0],ASK=`Take me to ${to}, please.`;taxi?FX.radio():FX.ping();FX.cardoor(1.1);
+  show(`${lead} Passenger ${W.n} of 5. ${who} gets in and says: ${ASK}`.trim(),[...c.spots.map(p=>({t:cap(p[0]),f:async()=>{
+    if(p[0]!==to){W.miss=true;FX.wrong();say(`${who} says: No, not there. ${ASK}`);return}
+    const fare=Math.round(R(8,14)*c.pay*(taxi?1:1.25))*100;
+    await scene(`You set off for ${to}.`,'Skip the ride',()=>cityRide(to,who));
+    W.fares+=fare;const t=W.miss?0:Math.floor(R(1,5)+(taxi?0:CARS[S.car].x))*50+(styled()?50:0);W.tips+=t;
+    next(`You arrive at ${to}. ${who} pays ${cents(fare)}${t?` plus a ${cents(t)} tip`:''} and gets out.`)}})),early()],{q:false});
+}
+
+// ---------- planes, trains and the shuttle ----------
+const carHere=()=>!!S.car&&S.carAt===cityOf();
+const AIR={twin:'Magic Valley Regional Airport',slc:'Salt Lake City International Airport',den:'Denver International Airport',oma:'Eppley Airfield',chi:"O'Hare International Airport"};
+const FLY=[['twin','slc',60,9000],['slc','den',90,9500],['slc','oma',140,14000],['slc','chi',190,16000],['den','oma',90,9000],['den','chi',150,12000],['oma','chi',85,9500]];
+const RAIL={slc:'the Salt Lake City train station',den:'Denver Union Station',oma:'the Omaha train station',chi:'Chicago Union Station'};
+const LINE=['slc','den','oma','chi'],LEG=[
+ {min:900,c:4900,see:'The train winds through the red canyons and over the Rocky Mountains, with a long tunnel right through the peaks.'},
+ {min:540,c:4500,see:'The Great Plains roll past the window, mile after quiet mile.'},
+ {min:570,c:4500,see:'Farm towns slip by, and the train rumbles across the Mississippi River.'}];
+const parked=()=>S.car&&!carHere()?`Your car is parked in ${CITIES[S.carAt].n}. `:'';
+const short=c=>cents(c).replace('.00','');
+function travelMenu(){
+  const at=cityOf(),b=()=>S.place!==hub()?walkMenu():here(),o=[];
+  if(carHere())o.push({t:'Drive on the highway',f:highway});
+  if(AIR[at])o.push({t:'Take a plane from '+AIR[at],f:airport});
+  if(RAIL[at])o.push({t:'Take a train from '+RAIL[at],f:station});
+  if(at==='twin'||at==='brag'){const k=at==='twin'?'brag':'twin';o.push({t:`Long-distance bus to ${full(k)}, 17 hours, $62`,f:()=>coach(k)})}
+  if(at==='bend'||at==='twin'){const k=at==='bend'?'twin':'bend';o.push({t:`Shuttle bus to ${full(k)}, 40 minutes, $5`,f:()=>shuttle(k)})}
+  show(`How would you like to travel? ${parked()}${at==='bend'?'Planes leave from Twin Falls, and trains from Salt Lake City. ':at==='twin'?'Trains leave from Salt Lake City. ':at==='brag'?'Planes leave from Twin Falls. ':''}${purse()}`,[...o,{t:'Back',f:b}],{q:false,back:b});
+}
+const arrive=(k,m)=>{S.place=k==='bend'?'street':k;mood=null;here(m)};
+const steps=async(n,floor,gap=520)=>{for(let i=0;i<n;i++){FX.step(0,floor,i%2);await wait(gap)}};
+const canPay=c=>{if(payAny(c))return true;say(`The ticket is ${short(c)}. ${purse()}`);return false};
+async function shuttle(k){
+  if(!canPay(500))return;
+  await scene('The shuttle bus pulls up and you climb aboard.','Skip the ride',async()=>{FX.air();await wait(900);await steps(3,'wood');FX.air();muffle(true);await wait(900);FX.cruise(0,20,true);await wait(9000);tell('The bus crosses high over the Snake River on the Perrine Bridge.');await wait(11200);FX.air();await wait(1000)});
+  pass(40);arrive(k,`You step off the bus. ${PLACES[k==='bend'?'street':k].look()} It is ${clock()}. ${parked()}`);
+}
+function airport(){
+  const at=cityOf(),b=()=>{mood=null;ambience();travelMenu()};mood='airport';ambience();
+  const list=FLY.filter(f=>f[0]===at||f[1]===at).map(f=>({k:f[0]===at?f[1]:f[0],min:f[2],c:f[3]}));
+  show(`${AIR[at]}. Suitcases roll by and announcements echo overhead. Where would you like to fly? ${purse()}`,[...list.map(f=>({t:`${full(f.k)}. ${hrs(f.min)} in the air, ${short(f.c)}`,f:()=>fly(f)})),{t:'Leave the airport',f:b}],{q:false,back:b});
+}
+async function fly(f){
+  if(!canPay(f.c))return;const to=CITIES[f.k].n;
+  await scene(`You buy a ticket to ${to} and head for security.`,'Skip the flight',async()=>{
+    await steps(7,'pavement');FX.scan();await wait(700);FX.scan();N(0,2.5,{f:900,q:.6,g:.14,a:.4,p:.3});await wait(3000);
+    pa(sfx,.3);await wait(1500);tell(`Now boarding, the flight to ${to}.`);await wait(6500);FX.card();await wait(1500);await steps(8,'wood');
+    mood='cabin';ambience();FX.buckle();await wait(1800);FX.ding();tell('You find your window seat and buckle up.');await wait(5500);
+    FX.jet(0,9,'taxi');await wait(4000);tell('The plane rolls out to the runway.');await wait(5000);
+    FX.jet(0,13,'up');await wait(1500);tell('Takeoff!');await wait(11000);FX.ding();FX.jet(0,18,'fly');await wait(3000);tell('You level off above the clouds. A cart comes down the aisle with drinks.');cartRoll();await wait(3500);FX.sip();await wait(9500);
+    FX.ding();tell(`You start down toward ${to}.`);await wait(2000);FX.jet(0,13,'down');await wait(13200);
+    FX.ding();await wait(1500);mood='airport';ambience();await steps(8,'wood');await steps(4,'pavement')});
+  pass(f.min+90);S.energy=clamp(S.energy-8,0,100);
+  if(f.home){mood=null;S.hunger=Math.min(S.hunger,60);S.place='home';here(`You land safely${f.k==='bend'?', and the shuttle bus brings you the last stretch':''}. You are home! ${PLACES.home.look()} It is ${clock()}. ${parked()}`);return}
+  arrive(f.k,`Welcome to ${full(f.k)}. ${CITIES[f.k].look} It is ${clock()}. ${parked()}`);
+}
+function station(){
+  const at=cityOf(),i=LINE.indexOf(at),b=()=>{mood=null;ambience();travelMenu()};mood='station';ambience();
+  const list=LINE.map((k,j)=>({k,legs:j>i?LEG.slice(i,j):LEG.slice(j,i).reverse()})).filter(l=>l.k!==at);
+  show(`${cap(RAIL[at])}. Footsteps echo and a train is waiting. Where to? The train is slower than a plane, but it costs less and you can rest on the way. ${purse()}`,[...list.map(l=>{l.min=l.legs.reduce((a,x)=>a+x.min,0);l.c=l.legs.reduce((a,x)=>a+x.c,0);return{t:`${full(l.k)}. ${hrs(l.min)}, ${short(l.c)}`,f:()=>rail(l)}}),{t:'Leave the station',f:b}],{q:false,back:b});
+}
+async function rail(l){
+  if(!canPay(l.c))return;const to=CITIES[l.k].n;
+  await scene(`You buy a ticket to ${to} and walk out to the platform.`,'Skip the train ride',async()=>{
+    await steps(7,'pavement');FX.trainHorn(0,-.8);FX.trainBell(1,7);FX.rails(.5,7,true,-.8,.1);await wait(7500);N(0,1.8,{f:3000,q:9,g:.12,a:.5});await wait(1500);FX.air();await wait(1500);
+    tell('The conductor calls: All aboard!');talk({bus:sfx,g:.4,f:125,p:-.3,n:4});await wait(3500);await steps(4,'wood');mood='train';ambience();FX.air();await wait(1500);FX.trainHorn();await wait(2500);
+    FX.rails(0,17);await wait(5000);tell('You settle into a seat by the window as the train gathers speed.');await wait(11500);
+    for(const g of l.legs){FX.rails(0,20,'full');await wait(2500);tell(g.see);await wait(7500);FX.trainHorn(0,-.4,.6);FX.crossing(2);await wait(9500)}
+    FX.rails(0,9,true);await wait(1500);tell(`Next stop, ${to}.`);await wait(6500);N(0,2,{f:3000,q:9,g:.1,a:.6});await wait(1800);FX.air();await wait(1200);mood='station';ambience();FX.trainBell(0,3);await steps(9,'pavement')});
+  pass(l.min);S.hunger=Math.min(S.hunger,35);S.energy=clamp(S.energy+15,0,100);arrive(l.k,`You step off the train in ${full(l.k)}. ${CITIES[l.k].look} You ate in the dining car and rested on the way. It is ${clock()}. ${parked()}`);
+}
+
+// ---------- a taxi or rideshare trip, one to two minutes ----------
+const CHAT=['Beautiful day for a drive, or at least I think so.','Have you been driving long?','I love this song. Could you turn it up a little?','I am running a bit late, but do not worry about it.','My sister moved here last year. She says the food is great.','Do you know a good place for lunch?','I could listen to the radio all day.','I left my umbrella in the last taxi I took.','I have been on my feet all day. This seat feels wonderful.','You are a smooth driver, you know that?','I am surprising my best friend. She has no idea I am coming.','Traffic is something else today.','I just started a new job, and I think I am going to like it.','My dog is going to be so happy when I get home.','I grew up around here. It has changed a lot.','Is it always this busy?'];
+async function cityRide(to,who){
+  const end=R(66,108);let left=end,n=0;
+  FX.buckle();await wait(900);FX.ignition();muffle(true);await wait(1500);left-=8;
+  while(left>0){
+    let d=Math.min(left,R(14,20));if(left-d<9)d=left; // drive a stretch
+    FX.cruise(0,d);if(Math.random()<.6)FX.blinker(d*.55);const t=d*350;await wait(t);
+    if(n<3){W.chat=W.chat?.length?W.chat:[...CHAT].sort(()=>Math.random()-.5);if(left-d<=0)tell(`Almost there. ${cap(to)} is just ahead.`);else{const line=W.chat.pop();talk({bus:sfx,g:.16,p:.3,n:9});tell(`${who} says: ${line}`)}n++}
+    await wait(d*1000-t);left-=d;
+    if(left>0){const stop=Math.min(left,R(6,9)); // red light: engine idles while the walk signal ticks
+      FX.idle(0,stop);if(cityOf()!=='bend')walkSignal();if(Math.random()<.5)talk({p:-.6,g:.4});if(Math.random()<.35)FX.horn(stop-.6,.2,.035);await wait(stop*1000);left-=stop}
+  }
+  FX.card();await wait(1100);FX.cardoor();await wait(900);muffle(false);
+}
+
+// ---------- fishing: one press does the whole thing ----------
+async function fish(){
+  if(S.energy<5){show('You are too tired to fish. Eat, have a coffee, or get some sleep.',[{t:'Back',f:()=>here()}],{back:()=>here()});return}
+  let result,luck=Math.random();
+  await scene('You cast your line.','Skip to the end',async()=>{
+    FX.cast();await wait(1850);FX.plop();await wait(R(3500,8000));
+    if(luck<.1){tell('Nothing is biting.');await wait(1200);FX.reel(0,2);await wait(2300);result='You reel in an empty hook. Nothing was biting that time.';return}
+    FX.bite();tell('A bite!');await wait(1500);
+    const lost=luck<.2,f=pick(local().fish),giant=local().giant&&!lost&&Math.random()<.06,lb=Math.round(R(f[1],f[2])*10)/10,len=giant?9:clamp(2.6+lb*.35,2.6,6);
+    if(giant)tell('This one is huge!');FX.reel(0,lost?1.8:len);
+    if(lost){await wait(1000);FX.thrash(0,.5);await wait(900);N(0,.12,{f:2600,q:3,g:.3,f2:900});await wait(700);result='It fought hard and got away.';return}
+    for(let t=0;t<len-.6;t+=.8){FX.thrash(0,.16+.3*t/len);await wait(800)}
+    if(giant){splash(0,.9,0);splash(.5,.7,.2);await wait(1500);FX.good();await wait(600);result=`It is a white sturgeon, about ${Math.round(R(5,8))} feet long! In Idaho, sturgeon must stay in the water and be let go, so you slip out the hook and it glides back into the deep. What a catch!`;S.caught++;return}
+    await wait(400);splash(0,.6,0);await wait(500);FX.flop();await wait(1200);FX.good();await wait(500);
+    const c0=Math.round(lb*f[3]/25)*25,iced=S.ice>0&&c0>=800,c=iced?Math.round(c0*1.25/25)*25:c0;if(iced){S.ice--;FX.iceBag(.4)}S.fish.push({n:f[0],lb,c});S.caught++;
+    result=`You land a ${f[0]}, ${lb} ${lb===1?'pound':'pounds'}. ${iced?'You pack it in ice, so it stays extra fresh. ':''}The market would pay ${cents(c)} for it. You have ${count(S.fish.length,'fish','fish')} in your pack.`;
+  });
+  pass(20);S.energy=clamp(S.energy-3,0,100);here(result);
+}
+function sellFish(){
+  if(!S.fish.length){show('The clerk says they buy any fresh fish by the pound. Catch some at '+local().water+' and bring them in.',[{t:'Back',f:()=>here()}],{back:()=>here()});return}
+  const all=S.fish.reduce((a,f)=>a+f.c,0);
+  const sell=(i)=>{const g=i<0?S.fish.splice(0):S.fish.splice(i,1),c=g.reduce((a,f)=>a+f.c,0);S.cash+=c;save();FX.till();
+    const m=`Sold for ${cents(c)}. You have ${cents(S.cash)}.`;S.fish.length?sellMenu(m):here(m)};
+  const sellMenu=m=>{const tot=S.fish.reduce((a,f)=>a+f.c,0);show(m,[{t:`Sell everything, ${cents(tot)}`,f:()=>sell(-1)},...S.fish.map((f,i)=>({t:`Sell the ${f.lb} pound ${f.n}, ${cents(f.c)}`,f:()=>sell(i)})),{t:'Back',f:()=>here()}],{back:()=>here()})};
+  sellMenu(`The clerk weighs your catch: ${count(S.fish.length,'fish','fish')}, worth ${cents(all)}.`);
+}
+
+// ---------- buying, eating, cooking, the fridge ----------
+Object.assign(FOOD,{
+ banana:{n:'banana',p:'bananas',h:12,e:2,c:75,snd:'chew'},orange:{n:'orange',p:'oranges',h:12,e:2,c:100,snd:'chew'},
+ carrots:{n:'bag of carrots',p:'bags of carrots',h:14,e:1,c:150,snd:'crunch'},potatoes:{n:'bag of potatoes',p:'bags of potatoes',cook:1,c:300},
+ lemons:{n:'bag of lemons',p:'bags of lemons',cook:1,c:250},onions:{n:'bag of onions',p:'bags of onions',cook:1,c:200},
+ cheese:{n:'block of cheese',p:'blocks of cheese',h:16,e:2,c:350,snd:'chew'},yogurt:{n:'cup of yogurt',p:'cups of yogurt',h:14,e:3,c:150,snd:'chew'},
+ chicken:{n:'pack of chicken',p:'packs of chicken',cook:1,c:600},beef:{n:'pack of ground beef',p:'packs of ground beef',cook:1,c:600},
+ bread:{n:'loaf of bread',p:'loaves of bread',h:14,e:2,c:300,snd:'chew'},pasta:{n:'box of pasta',p:'boxes of pasta',cook:1,c:200},
+ sauce:{n:'jar of tomato sauce',p:'jars of tomato sauce',cook:1,c:300},rice:{n:'bag of rice',p:'bags of rice',cook:1,c:250},sugar:{n:'bag of sugar',p:'bags of sugar',cook:1,c:250},
+ cookies:{n:'cookie',p:'cookies',h:10,e:5,c:100,snd:'crunch'},chips:{n:'bag of chips',p:'bags of chips',h:14,e:3,c:200,snd:'crunch'},donut:{n:'donut',p:'donuts',h:14,e:8,c:150,snd:'chew'},
+ juice:{n:'bottle of orange juice',p:'bottles of orange juice',h:10,e:6,c:250,snd:'sip'},water:{n:'bottle of water',p:'bottles of water',h:4,e:3,c:100,snd:'sip'},soda:{n:'can of soda',p:'cans of soda',h:5,e:10,c:150,snd:'sip'},
+ burger:{n:'burger',p:'burgers',h:40,e:6,c:700,snd:'chew'},pizza:{n:'slice of pizza',p:'slices of pizza',h:28,e:5,c:400,snd:'chew'},taco:{n:'taco',p:'tacos',h:22,e:4,c:300,snd:'crunch'},pretzel:{n:'soft pretzel',p:'soft pretzels',h:18,e:4,c:350,snd:'chew'},
+ icecream:{n:'bowl of homemade ice cream',p:'bowls of homemade ice cream',h:20,e:15,c:500,snd:'chew'},lemonade:{n:'glass of iced lemonade',p:'glasses of iced lemonade',h:8,e:18,c:300,snd:'sip'}});
+const AISLES=[['Fruit and vegetables',['apple','appleBag','banana','bananaBunch','orange','orangeBag','carrots','potatoes','onions','lemons']],['Meat, eggs and dairy',['eggs','milk','cheese','yogurt','chicken','beef']],
+ ['Bread, pasta and pantry',['bread','pasta','sauce','rice','sugar']],['Snacks and drinks',['sandwich','cookies','chips','donut','coffee','juice','water','soda','iceBag']]];
+const RECIPES=[
+ {n:'scrambled eggs',use:{eggs:1},m:2,snd:'fry'},{n:'grilled cheese sandwiches',use:{bread:1,cheese:1},m:3,snd:'fry'},{n:'spaghetti',use:{pasta:1,sauce:1},m:3,snd:'boil'},
+ {n:'chicken and rice',use:{chicken:1,rice:1},m:4,snd:'boil'},{n:'hamburgers',use:{beef:1,bread:1},m:4,snd:'fry'},{n:'vegetable soup',use:{carrots:1,potatoes:1,onions:1},m:4,snd:'boil'},{n:'beef stew',use:{beef:1,potatoes:1,carrots:1},m:5,snd:'boil'},
+ {n:'homemade ice cream',use:{milk:1,sugar:1,ice:1},give:'icecream',m:4,snd:'churn'},{n:'iced lemonade',use:{lemons:1,sugar:1,ice:1},give:'lemonade',m:4,snd:'stir'}];
+const an=w=>(/^[aeiou]/.test(w)?'an ':'a ')+w;
+const thing=k=>k==='ice'?'bag of ice':FOOD[k].n;
+// Things the market sells in bags and bunches. They go in your pack as single pieces.
+const PACKS={appleBag:{n:'bag of apples',p:'bags of apples',c:500,of:'apple',x:6},orangeBag:{n:'bag of oranges',p:'bags of oranges',c:500,of:'orange',x:6},bananaBunch:{n:'bunch of bananas',p:'bunches of bananas',c:300,of:'banana',x:5},iceBag:{n:'bag of ice',p:'bags of ice',c:300,ice:1}};
+const prod=k=>PACKS[k]||FOOD[k];
+const receive=(k,n)=>{const q=PACKS[k];if(q?.ice)S.ice+=n;else if(q)S.food[q.of]=(S.food[q.of]||0)+q.x*n;else S.food[k]=(S.food[k]||0)+n};
+// Food that keeps on a shelf goes in the pantry. Everything else goes in the fridge.
+const SHELF=new Set(['banana','potatoes','onions','bread','pasta','sauce','rice','sugar','cookies','chips','donut','pretzel','water','soda']);
+const homeFor=k=>SHELF.has(k)?S.pantry.food:S.fridge.food;
+const atHome=()=>S.place==='home',stored=k=>atHome()?homeFor(k)[k]||0:0;
+const stock=k=>k==='ice'?S.ice:(S.food[k]||0)+stored(k);
+const takeOne=k=>{if(k==='ice')S.ice--;else if(S.food[k]>0)S.food[k]--;else homeFor(k)[k]--};
+// Tapping the phone pays from the bank when pocket money runs short
+const paySound=()=>S.cash>0?(FX.scan(),FX.coins(.25)):(FX.scan(),FX.card(.2));
+// Asks for a number with one press. The price beside each number is already added up.
+function howMany(n,p,c,pickIt,back,x){
+  show(`How many ${p}? They are ${cents(c)} each${x?`, with ${x} in each one`:''}. ${purse()}`,[...[1,2,3,4,5,6,7,8,9,10].map(i=>({t:`${count(i,n,p)}, ${cents(i*c)}`,f:()=>pickIt(i)})),{t:'Never mind',f:back}],{back});
+}
+const noMoney=c=>{FX.wrong();say(`That comes to ${cents(c)}. ${purse()}`)};
+// A counter where you pay right away: snacks and the food court
+function shop(keys,title,b=()=>here()){
+  const open=(m,at)=>show(m,[...keys.map((k,i)=>({t:`${cap(prod(k).n)}, ${cents(prod(k).c)}`,f:()=>howMany(prod(k).n,prod(k).p,prod(k).c,n=>buy(k,n,i),()=>open(title,i))})),{t:'Done shopping',f:b}],{q:false,back:b,at});
+  const buy=(k,n,i)=>{const f=prod(k);if(!payAny(f.c*n)){noMoney(f.c*n);return}
+    receive(k,n);save();paySound();open(`You bought ${count(n,f.n,f.p)}. ${purse()}`,i)};
+  open(`${title} ${purse()}`);
+}
+// ---------- the market, with a cart ----------
+let cart={};
+const cartKeys=()=>Object.keys(cart).filter(k=>cart[k]>0),cartCost=()=>cartKeys().reduce((a,k)=>a+cart[k]*prod(k).c,0);
+const cartText=()=>listing(cartKeys().map(k=>count(cart[k],prod(k).n,prod(k).p)));
+const cartItems=()=>cartKeys().length?[{t:`Check out, ${cents(cartCost())}`,f:checkout},{t:'Look in your cart',f:()=>lookCart()}]:[];
+const addCart=(k,n)=>{cart[k]=(cart[k]||0)+n;PACKS[k]?.ice?FX.iceBag():FX.inCart()};
+const needs=u=>listing(Object.keys(u).map(k=>an(thing(k))));
+function aisle(a,m,at){
+  const again=(t,i)=>aisle(a,t,i);
+  show(m||`${a[0]}. ${purse()}`,[...a[1].map((k,i)=>({t:`${cap(prod(k).n)}, ${cents(prod(k).c)}${cart[k]?`, ${cart[k]} in your cart`:''}`,f:()=>howMany(prod(k).n,prod(k).p,prod(k).c,n=>{addCart(k,n);again(`${cap(count(n,prod(k).n,prod(k).p))} in your cart. Your cart comes to ${cents(cartCost())}.`,i)},()=>again('',i),prod(k).x)})),...cartItems(),{t:'Back to the aisles',f:()=>groceries()}],{q:false,back:()=>groceries(),at});
+}
+function groceries(m){
+  const b=()=>here();
+  show(m||`The market aisles. ${cartKeys().length?`Your cart comes to ${cents(cartCost())}.`:'You take a cart. What are you after?'}`,[...AISLES.map(a=>({t:a[0],f:()=>aisle(a)})),{t:'Shop by recipe',f:()=>byRecipe()},...cartItems(),{t:cartKeys().length?'Step away from the aisles':'Done shopping',f:b}],{q:false,back:b});
+}
+function byRecipe(m,at){
+  const back=()=>groceries();
+  show(m||'Pick a recipe and everything it needs goes in your cart. Then cook it at home.',[...RECIPES.map((r,i)=>{const c=Object.keys(r.use).reduce((a,k)=>a+(k==='ice'?300:FOOD[k].c),0);return{t:`${cap(r.n)}, ${cents(c)}. Needs ${needs(r.use)}`,f:()=>{
+    for(const k in r.use)addCart(k==='ice'?'iceBag':k,1);byRecipe(`Everything for ${r.n} is in your cart. Your cart comes to ${cents(cartCost())}.`,i)}}}),...cartItems(),{t:'Back to the aisles',f:back}],{q:false,back,at});
+}
+function lookCart(m,at){
+  if(!cartKeys().length){groceries('Your cart is empty.');return}const back=()=>groceries();
+  show(m||`In your cart: ${cartText()}. It comes to ${cents(cartCost())}.`,[{t:`Check out, ${cents(cartCost())}`,f:checkout},...cartKeys().map((k,i)=>({t:`Put back ${an(prod(k).n)}, ${cart[k]} in your cart`,f:()=>{cart[k]--;FX.inCart();lookCart(`You put back ${an(prod(k).n)}. Your cart comes to ${cents(cartCost())}.`,i+1)}})),{t:'Put everything back',f:()=>{cart={};FX.inCart();groceries('You put everything back. Your cart is empty.')}},{t:'Keep shopping',f:back}],{back,at});
+}
+async function checkout(){
+  const c=cartCost(),n=cartKeys().reduce((a,k)=>a+cart[k],0),what=cartText();if(!n)return;
+  if(S.cash+S.bank<c){noMoney(c);return}
+  const mine=cart;cart={};payAny(c);for(const k in mine)if(mine[k])receive(k,mine[k]);save();
+  await scene('You put everything on the counter, and the cashier rings it up.','Skip',async()=>{await wait(700);for(let i=0;i<Math.min(n,12);i++){FX.scan();await wait(380)}FX.paper();await wait(500);S.cash>0?FX.till():FX.card();await wait(1100)});
+  here(`You bought ${what} for ${cents(c)}. It will all be put away when you get home. ${purse()}`);
+}
+// Coming through the door with groceries puts each thing where it belongs
+let wasHome=false;
+function unpack_(){
+  if(!atHome()){wasHome=false;return''}if(wasHome)return'';wasHome=true;
+  const cold={},dry={};for(const k in S.food)if(S.food[k]>0){(SHELF.has(k)?dry:cold)[k]=S.food[k];homeFor(k)[k]=(homeFor(k)[k]||0)+S.food[k];S.food[k]=0}
+  const a=boxText(cold,[]),b=boxText(dry,[]);if(!a.length&&!b.length)return'';
+  if(a.length)FX.fridge(true);FX.jars(.5);FX.cupboard(1.2);
+  return` You put your groceries away.${a.length?` In the fridge: ${listing(a)}.`:''}${b.length?` In the pantry: ${listing(b)}.`:''}`;
+}
+const have=()=>Object.keys(FOOD).filter(k=>stock(k)>0&&!FOOD[k].cook);
+const feel=()=>{const h=S.hunger;return h<15?'full':h<45?'comfortable':h<70?'a little hungry':h<90?'hungry':'very hungry'};
+function eatMenu(){
+  const list=()=>[...(S.meals?[{t:`Home-cooked meal, ${S.meals} left`,f:()=>eat('meal')}]:[]),...have().map(k=>({t:`${cap(FOOD[k].n)}, ${stock(k)} left`,f:()=>eat(k)})),{t:'Back',f:()=>here()}];
+  const eat=k=>{const f=k==='meal'?{h:55,e:12,snd:'chew'}:FOOD[k];k==='meal'?S.meals--:takeOne(k);S.hunger=clamp(S.hunger-f.h,0,100);S.energy=clamp(S.energy+f.e,0,100);pass(5);FX[f.snd]();save();
+    show(`That hits the spot. You feel ${feel()}. Energy ${Math.round(S.energy)}.`,list(),{q:false,keep:true,back:()=>here()})};
+  const l=list();show(l.length>1?`What would you like? You feel ${feel()}.`:'You have nothing ready to eat. The market, the mall and the gas station sell food, and you can cook at home.',l,{q:false,back:()=>here()});
+}
+function cook(){
+  const o=[],b=()=>here();for(const box of[S.fish,S.fridge.fish])box.forEach((f,i)=>o.push({t:`Fry the ${f.lb} pound ${f.n}${box===S.fish?'':' from the fridge'}`,f:()=>fry(box,i)}));
+  RECIPES.filter(r=>Object.keys(r.use).every(k=>stock(k)>0)).forEach(r=>o.push({t:'Make '+r.n,f:()=>make(r)}));
+  const done=(n,m)=>{pass(20);here(`${m} That made ${n}. Choose Eat or drink to have some.`)};
+  const fry=async(box,i)=>{const f=box.splice(i,1)[0],n=f.lb>=4?3:f.lb>=2?2:1;await scene('The fish goes into the hot pan.','Skip the cooking',async()=>{FX.sizzle(0,5.5);await wait(5700);FX.nozzle();await wait(400)});S.meals+=n;done(count(n,'home-cooked meal','home-cooked meals'),'Smells wonderful.')};
+  const make=async r=>{for(const k in r.use)takeOne(k);
+    await scene(`You start making ${r.n}.`,'Skip the cooking',async()=>{FX.chopping();await wait(2200);
+      if(r.snd==='fry')FX.sizzle(0,5.5);if(r.snd==='boil')FX.boil(0,6);if(r.snd==='churn'){FX.iceBag();for(let i=0;i<8;i++)N(.6+i*.6,.5,{f:900,m:1500,f2:800,q:2,g:.3,a:.15})}if(r.snd==='stir'){FX.iceBag();for(let i=0;i<12;i++)T(.8+i*.35,.2,{f:R(2300,3000),g:.06})}
+      await wait(6000);FX.nozzle();await wait(400)});
+    if(r.give){homeFor(r.give)[r.give]=(homeFor(r.give)[r.give]||0)+r.m;done(count(r.m,FOOD[r.give].n,FOOD[r.give].p),'Delicious.')}else{S.meals+=r.m;done(count(r.m,'home-cooked meal','home-cooked meals'),'Smells wonderful.')}};
+  show(o.length?'What will you cook? You can use anything in your pack, your fridge or your pantry.':'You have nothing to cook yet. Go fishing, or shop by recipe at the market.',[...o,{t:'Hear every recipe',f:()=>show('Here is what you can learn to make.',[...RECIPES.map(r=>({t:`${cap(r.n)}: ${needs(r.use)}`,f:()=>say(Object.keys(r.use).every(k=>stock(k)>0)?'You have everything for this one.':`You still need ${needs(Object.fromEntries(Object.keys(r.use).filter(k=>stock(k)<1).map(k=>[k,1])))}.`)})),{t:'Back',f:cook}],{q:false,back:cook})},{t:'Back',f:b}],{q:false,back:b});
+}
+const boxText=(food,fish)=>[...Object.keys(FOOD).filter(k=>food[k]>0).map(k=>count(food[k],FOOD[k].n,FOOD[k].p)),...(fish.length?[count(fish.length,'fish','fish')]:[])];
+// The fridge and the pantry work the same way
+function storage(kind){
+  const cold=kind==='fridge',F=cold?S.fridge:S.pantry,fish=cold?S.fridge.fish:[],sound=o=>cold?FX.fridge(o):FX.cupboard(),close=()=>{sound(false);here()};
+  const mine=()=>Object.keys(S.food).filter(k=>S.food[k]>0&&SHELF.has(k)===!cold);
+  const text=()=>{const a=boxText(F.food,fish);return a.length?`In your ${kind}: ${listing(a)}.`:`Your ${kind} is empty.`};
+  const list=()=>[...Object.keys(FOOD).filter(k=>F.food[k]>0).map(k=>({t:`Take out ${an(FOOD[k].n)}, ${F.food[k]} left`,f:()=>{F.food[k]--;S.food[k]=(S.food[k]||0)+1;FX.jars();done(`You put ${an(FOOD[k].n)} in your pack.`)}})),
+    ...(fish.length?[{t:`Take out ${fish.length>1?'all '+fish.length+' fish':'the fish'}`,f:()=>{S.fish.push(...fish.splice(0));FX.jars();done('The fish is in your pack.')}}]:[]),
+    ...(cold&&S.fish.length?[{t:`Put ${S.fish.length>1?'all '+S.fish.length+' fish':'your fish'} in the fridge`,f:()=>{fish.push(...S.fish.splice(0));FX.jars();done('The fish is in the fridge.')}}]:[]),
+    ...(mine().length?[{t:'Put back what is in my pack',f:()=>{for(const k of mine()){F.food[k]=(F.food[k]||0)+S.food[k];S.food[k]=0}FX.jars();done('All put away.')}}]:[]),{t:`Close the ${kind}`,f:close}];
+  const done=m=>{save();show(`${m} ${text()}`,list(),{q:false,keep:true,back:close})};
+  sound(true);show(`${text()} You can cook and eat from here without taking anything out. Take something out to bring it along with you.`,list(),{q:false,back:close});
+}
+// ---------- the mall, clothes and things for your home ----------
+const SLOT={top:'top',bottom:'bottoms',shoes:'shoes',coat:'coat',hat:'hat'};
+const WEAR={
+ tee:{n:'soft cotton T-shirt',s:'top',c:1200},flannel:{n:'warm flannel shirt',s:'top',c:2000},sweater:{n:'cozy knit sweater',s:'top',c:2500},dressy:{n:'crisp button-up shirt',s:'top',c:2800},blouse:{n:'silky blouse',s:'top',c:2600},
+ jeans:{n:'blue jeans',s:'bottom',c:2500,many:1},slacks:{n:'smooth dress slacks',s:'bottom',c:2800,many:1},skirt:{n:'long swishy skirt',s:'bottom',c:2600},shorts:{n:'comfy shorts',s:'bottom',c:1500,many:1},
+ sneakers:{n:'springy sneakers',s:'shoes',c:3000,many:1},boots:{n:'sturdy work boots',s:'shoes',c:4500,many:1},heels:{n:'hard-soled dress shoes',s:'shoes',c:4000,many:1},sandals:{n:'flip-flop sandals',s:'shoes',c:1200,many:1},
+ parka:{n:'warm winter coat',s:'coat',c:6000},denim:{n:'denim jacket',s:'coat',c:3500},raincoat:{n:'crinkly raincoat',s:'coat',c:3000},
+ knit:{n:'fuzzy knit hat',s:'hat',c:1000},cap:{n:'baseball cap',s:'hat',c:1200},sunhat:{n:'wide straw sun hat',s:'hat',c:1500}};
+const THINGS={
+ radio:{n:'radio',c:4000,t:'Turn on the radio',d:'The radio plays a gentle tune.',f:()=>FX.tune(pick([0,1,2]))},
+ recliner:{n:'comfy recliner',c:9000,t:'Relax in the recliner',d:'You sink in and put your feet up. You feel a little better.',f:()=>{N(0,.8,{k:'lowpass',f:500,g:.4,a:.2});FX.nozzle(.8);pass(30);S.energy=clamp(S.energy+10,0,100);save()}},
+ chimes:{n:'set of wind chimes',c:1500,t:'Brush the wind chimes',d:'The chimes ring softly.',f:()=>{for(let i=0;i<9;i++)bell(R(0,3),pick([1047,1175,1319,1568,1760]),.05,R(-.4,.4))}},
+ aquarium:{n:'bubbling aquarium',c:6000,t:'Listen to the aquarium',d:'Little fish glide by while the bubbles rise.',f:()=>{for(let i=0;i<40;i++){const f=R(400,1100);T(i*.13+R(0,.08),.07,{f,f2:f*1.5,g:.07,p:R(-.2,.2)})}}},
+ clock:{n:'cuckoo clock',c:3500,t:'Listen to the cuckoo clock',d:'The little bird pops out to say hello.',f:()=>{for(let i=0;i<3;i++){T(i*1.1,.25,{k:'triangle',f:784,g:.2,a:.03});T(i*1.1+.35,.4,{k:'triangle',f:622,g:.2,a:.03})}}},
+ blender:{n:'blender',c:3000,t:'Make a fruit smoothie',d:'',f:()=>{if(!stock('banana')&&!stock('orange')&&!stock('apple')){say('You need an apple, a banana or an orange for a smoothie.');return}takeOne(['banana','orange','apple'].find(k=>stock(k)));const g=S.ice>0;if(g)S.ice--;
+   N(0,2.6,{f:1100,m:1900,f2:900,q:1.5,g:.4,a:.2});if(g)FX.iceBag();FX.sip(3);S.hunger=clamp(S.hunger-20,0,100);S.energy=clamp(S.energy+(g?18:10),0,100);save();say(`A ${g?'frosty':'fresh'} fruit smoothie! You feel ${feel()}. Energy ${Math.round(S.energy)}.`)}}};
+const FOODCOURT=['burger','pizza','taco','pretzel','icecream','lemonade','soda'];
+const worn=()=>Object.values(S.wear).filter(Boolean);
+const styled=()=>worn().length>=3;
+const aThing=k=>(WEAR[k].many?'':'a ')+WEAR[k].n;
+function mallShop(keys,cat,title,owned,buyIt){
+  const b=()=>here(),list=()=>[...keys.map(k=>({t:`${cap(cat[k].n)}, ${short(cat[k].c)}${owned(k)?', you own this':''}`,f:()=>{
+    if(owned(k)){say(`You already own ${cat[k].many?'those':'that'}.`);return}if(!payAny(cat[k].c)){FX.wrong();say(`Not enough money. ${purse()}`);return}
+    const m=buyIt(k);save();paySound();FX.paper(.6);show(`${m} ${purse()}`,list(),{q:false,keep:true,back:b})}})),{t:'Back to the mall',f:b}];
+  show(`${title} ${purse()}`,list(),{q:false,back:b});
+}
+const clothing=()=>mallShop(Object.keys(WEAR),WEAR,'The clothing store. Soft music plays and hangers slide along the racks. Anything you buy, you put on right away.',k=>S.clothes.includes(k),k=>{S.clothes.push(k);S.wear[WEAR[k].s]=k;return`You are now wearing ${aThing(k)}.`});
+const homeStore=()=>mallShop(Object.keys(THINGS),THINGS,'The home store. Everything here can be used once it is in your home.',k=>S.things.includes(k),k=>{S.things.push(k);return`Your new ${THINGS[k].n} will be waiting at home.`});
+function closet(){
+  const b=()=>here(),text=()=>worn().length?`You are wearing ${listing(worn().map(aThing))}.${styled()?' You look sharp, and people tip a little more.':''}`:'You are wearing your plain everyday clothes.';
+  const list=()=>[...S.clothes.map(k=>{const on=S.wear[WEAR[k].s]===k;return{t:`${on?'Take off':'Put on'} the ${WEAR[k].n}`,f:()=>{S.wear[WEAR[k].s]=on?null:k;FX.paper();save();if(!on&&WEAR[k].s==='shoes')for(let i=0;i<4;i++)FX.step(.6+i*.45,'wood',i%2);show(text(),list(),{q:false,keep:true,back:b})}}}),{t:'Back',f:b}];
+  show(`${text()} ${S.clothes.length?'':'The mall sells clothes.'}`,list(),{q:false,back:b});
+}
+function useThings(){const b=()=>here();show('What would you like to use?',[...S.things.map(k=>({t:THINGS[k].t,f:()=>{THINGS[k].f();if(THINGS[k].d)say(THINGS[k].d)}})),{t:'Stop the sound',f:()=>{if(ctx)newBus();say('Quiet again.')}},{t:'Back',f:()=>{if(ctx)newBus();b()}}],{q:false,back:()=>{if(ctx)newBus();b()}})}
+
+// ---------- building supplies, gathered or bought ----------
+const MAT={lumber:{n:'lumber',p:'lumber',c:600},stone:{n:'stone',p:'stone',c:400},nails:{n:'box of nails',p:'boxes of nails',c:500},shingles:{n:'bundle of shingles',p:'bundles of shingles',c:800},glass:{n:'window',p:'windows',c:2000},pipe:{n:'length of pipe',p:'lengths of pipe',c:1200},wire:{n:'roll of wire',p:'rolls of wire',c:1000},paint:{n:'can of paint',p:'cans of paint',c:1500}};
+const matText=(k,n)=>k==='lumber'?`${n} ${n===1?'board':'boards'} of lumber`:k==='stone'?`${n} ${n===1?'load':'loads'} of stone`:count(n,MAT[k].n,MAT[k].p);
+const STAGES=[{n:'the foundation',use:{stone:10},done:'The foundation is solid and level.'},{n:'the walls',use:{lumber:12,nails:2},done:'The walls are up. It is starting to feel like a house!'},{n:'the roof',use:{lumber:4,shingles:6,nails:1},done:'The roof is on, so you are safe from the rain.'},
+ {n:'the windows and doors',use:{glass:4,lumber:2},done:'The doors swing smoothly and the windows slide open.'},{n:'the plumbing and wiring',use:{pipe:3,wire:3},done:'The water runs and the lights work.'},{n:'the paint and finishing touches',use:{paint:3},done:'Your house is finished!'}];
+const LAND={brag:35000,bend:20000,twin:25000,slc:40000,den:45000,oma:30000,chi:60000};
+const missing=u=>Object.fromEntries(Object.keys(u).map(k=>[k,Math.max(0,u[k]-(S.mat[k]||0))]).filter(x=>x[1]));
+const mats=u=>listing(Object.keys(u).map(k=>matText(k,u[k])));
+const matCost=u=>Object.keys(u).reduce((a,k)=>a+u[k]*MAT[k].c,0);
+function hardware(){
+  const b=()=>here();
+  const list=()=>{const g=S.lot&&STAGES[S.stage]?missing(STAGES[S.stage].use):{},c=matCost(g);
+    return[...(c?[{t:`Buy everything still needed for ${STAGES[S.stage].n}, ${short(c)}`,f:()=>{if(!payAny(c)){FX.wrong();say(`That is ${short(c)}. ${purse()} You can also gather lumber and stone for free in the woods.`);return}const m=mats(g);for(const k in g)S.mat[k]=(S.mat[k]||0)+g[k];save();paySound();FX.thud(.8);show(`You bought ${m}. You are ready to build ${STAGES[S.stage].n}! ${purse()}`,list(),{q:false,keep:true,back:b})}}]:[]),
+      ...Object.keys(MAT).map(k=>{const n=k==='lumber'?'board of lumber':k==='stone'?'load of stone':MAT[k].n,p=k==='lumber'?'boards of lumber':k==='stone'?'loads of stone':MAT[k].p,c=MAT[k].c;return{t:`${cap(n)}, ${short(c)}`,f:()=>howMany(n,p,c,q=>{if(!payAny(c*q)){noMoney(c*q);return}S.mat[k]=(S.mat[k]||0)+q;save();paySound();show(`You bought ${count(q,n,p)}. You have ${matText(k,S.mat[k])} now. ${purse()}`,list(),{q:false,back:b,at:list().findIndex(x=>x.t.startsWith(cap(n)+','))})},hardware)}}),{t:'Done shopping',f:b}]};
+  show(`Shelves of building supplies. ${S.lot?'':'You will want some land to build on first. '}${purse()}`,list(),{q:false,back:b});
+}
+function buyLand(){
+  const k=cityOf(),c=LAND[k],b=()=>here();
+  if(S.lot){here(S.stage>=STAGES.length?`You already own a house in ${CITIES[S.lot].n}.`:`You already have a building lot in ${CITIES[S.lot].n}. Finish that house first.`);return}
+  show(`A nice quiet lot in ${CITIES[k].n} is for sale for ${short(c)}. There are six steps to building a house, and once you move in you never pay rent again. ${purse()}`,[{t:`Buy the land, ${short(c)}`,f:()=>{if(!payAny(c)){FX.wrong();say(`You need ${cents(c-S.cash-S.bank)} more. ${purse()}`);return}S.lot=k;S.stage=0;FX.paper();FX.stamp(.6);here(`The land is yours! It is now in your list of places under Outdoors. First comes ${STAGES[0].n}, which takes ${mats(STAGES[0].use)}. Gather it for free in the woods, or buy it here. ${purse()}`)}},{t:'Back',f:b}],{q:false,back:b});
+}
+const lotLook=()=>{if(S.stage>=STAGES.length)return`Your finished house in ${CITIES[S.lot].n}. ${S.inHouse?'':'It is ready for you to move in.'}`;
+  const s=STAGES[S.stage],g=missing(s.use);return`Your building lot in ${CITIES[S.lot].n}. Step ${S.stage+1} of 6 is ${s.n}. It takes ${mats(s.use)}. ${Object.keys(g).length?`You still need ${mats(g)}.`:'You have everything you need!'}`};
+async function build(){
+  const s=STAGES[S.stage],g=missing(s.use);if(Object.keys(g).length){FX.wrong();say(`You still need ${mats(g)}. The hardware store sells supplies, and the woods have free lumber and stone.`);return}
+  if(S.energy<20){say('You are too tired to build. Rest first. You need at least 20 energy.');return}
+  for(const k in s.use)S.mat[k]-=s.use[k];
+  await scene(`You get to work on ${s.n}.`,'Skip the building',async()=>{for(let i=0;i<3;i++){const st=S.stage;
+    if(st===0){FX.dig();await wait(2600);FX.thud();FX.thud(.7);await wait(1700)}else if(st===5){for(let j=0;j<4;j++)N(j*.8,.7,{f:1600,m:2400,f2:1500,q:.8,g:.2,a:.15,p:j%2?.3:-.3});await wait(3700)}else{FX.saw();await wait(2300);FX.hammer();await wait(2300)}}FX.good();await wait(500)});
+  S.stage++;pass(180);S.energy=clamp(S.energy-15,0,100);
+  here(`${s.done} ${S.stage<STAGES.length?lotLook():'You built it yourself, with your own two hands. Choose Move into your house whenever you are ready.'}`);
+}
+async function moveIn(){
+  const owe=S.rent,b=()=>here();if(!payAny(MOVE+owe)){FX.wrong();say(`The movers cost ${short(MOVE)}${owe?`, plus ${short(owe)} you still owe in rent`:''}. ${purse()}`);return}
+  await moving();S.rent=0;S.home=S.lot;S.inHouse=true;pass(120);S.place='home';here(`Welcome home, ${S.name}! You live in a house you built yourself in ${full(S.lot)}, and there is no more rent to pay. ${purse()}`);
+}
+// ---------- the California coast ----------
+const FAR={caves:{min:45,c:800,go:'You climb aboard the tour bus to the ice caves.',line:'The road runs north through black lava fields.',floor:'rock'},
+ pigeon:{min:290,c:2500,go:'You climb aboard the tour bus to Pigeon Point.',line:'The road winds down the coast, over the Golden Gate Bridge, and along the cliffs above the ocean.',floor:'gravel'}};
+const recordHere=(n,k)=>({t:'Record this sound on your phone',f:()=>{if(!S.rec.some(x=>x.n===n))S.rec.push({n,k});save();FX.ping();say('Saved to your sound memories. Play it any time from your phone.')}});
+const BONES=[['Feel the skull','The skull is longer than you are tall. You walk your hands along it, step after step, and it just keeps going.'],['Feel the jaw bones','Two long, curved jaw bones, smooth and thick as tree branches. Gray whales have no teeth. They strain tiny creatures out of the mud and water.'],
+ ['Feel the ribs','The ribs curve up over your head like the beams of an upside-down boat. You can stand among them and imagine the giant heart that beat in here.'],['Feel the backbone','One after another, big knobby bones, each about as wide as a dinner plate or bigger. You follow them all the way down toward the tail.'],['Feel the flipper bones','Surprise! Inside the flipper are finger bones, a lot like the ones in your own hand.']];
+function whale(){
+  const b=()=>here();S.energy=clamp(S.energy+1,0,100);
+  show('The skeleton of a gray whale stretches out in front of you. These are real bones, not a fossil, and you are allowed to touch them. A gray whale can grow longer than a school bus.',[...BONES.map(x=>({t:x[0],f:()=>{FX.bone();say(x[1])}})),{t:'Step back',f:b}],{q:false,back:b});
+}
+async function beachWalk(){
+  await scene('You take off your shoes and step onto the cool, soft sand.','Skip the walk',async()=>{
+    const go=async n=>{for(let i=0;i<n;i++){FX.step(0,'sand',i%2);await wait(R(620,760))}};
+    FX.wave(.8,-.5);await go(8);tell('The waves roll in on your left, and the wet sand turns firm under your feet.');FX.wave(1,-.6);await go(8);FX.gull(0,.5);FX.gull(1.2,-.3);await go(5);
+    FX.wave(1.2,-.4);await wait(1500);N(0,1.6,{f:2800,m:4200,f2:2200,q:.6,g:.35,a:.5});tell('A cold wave rushes right over your toes!');await wait(4500);
+    FX.seal(0,.6);await go(7);tell('Somewhere out on the rocks, harbor seals are resting.');FX.seal(.5,.7);FX.wave(1,-.6);await go(9);FX.wave(.9,-.3);await wait(3500)});
+  pass(45);S.energy=clamp(S.energy+8,0,100);here('You brush the sand off your feet. The sea air did you good, and you have a little more energy.');
+}
+async function whaleListen(){
+  const seen=Math.random()<.7;
+  await scene('You follow the wooden boardwalk out to the point and stand very still.','Skip ahead',async()=>{for(let i=0;i<9;i++){FX.plank(0,i%2);await wait(600)}FX.wave(.8);await wait(5000);FX.gull(0,-.6);await wait(3000);
+    if(seen){FX.blow(0,.4);await wait(1800);tell('There! A whale just came up for a breath.');await wait(3500);FX.blow(0,.1);await wait(3500);FX.blow(0,-.3);splash(1.8,.35,-.4);await wait(4500)}else{FX.wave(1);await wait(5500)}});
+  pass(30);here(seen?'You heard a gray whale breathing out at sea, then a splash as it dove. What a moment!':'No whales today, only the wind and the waves. They pass by at their own pace, so try again.');
+}
+async function lighthouse(){
+  if(S.energy<12){say('That is a lot of stairs. Rest first. You need at least 12 energy.');return}
+  await scene('The big iron door swings open. The tower has been repaired, and you are on the tour.','Skip the tour',async()=>{
+    const guide=(l,s)=>{talk({bus:sfx,f:200,p:.25,g:.2,n:12});tell(l);return wait(s*1000)};
+    FX.door();await wait(1500);setEcho(true);setRoom(1.6);await guide('The guide says: Welcome to one of the tallest lighthouses on the West Coast. It is 115 feet high, and it was first lit in 1872.',9);
+    tell('You take hold of the railing and start up the spiral stairs.');for(let i=0;i<26;i++){FX.iron(0,i%2,.7*Math.sin(i/3));await wait(R(500,600));if(i===13){tell('Around and around you go. Your footsteps ring all the way up the tower.')}}
+    await guide('The guide says: The great lens up here is taller than a person, made of more than a thousand pieces of glass. Its light could be seen for miles out at sea.',11);
+    setEcho(false);setRoom(0);FX.door();N(.4,7,{f:380,m:750,f2:320,q:1.4,g:.5,a:1,p:-.4,p2:.4});tell('You step out onto the balcony. The wind tugs at your clothes, and the waves crash on the rocks far below.');await wait(3500);FX.wave(.8);FX.gull(1,.5);await wait(5000);FX.foghorn();await wait(4500);
+    setEcho(true);setRoom(1.4);for(let i=0;i<10;i++){FX.iron(0,i%2,.7*Math.sin(-i/3));await wait(470)}FX.door();await wait(900);FX.good();await wait(500)});
+  pass(60);S.energy=clamp(S.energy-7,0,100);bedKey='';here('You made it all the way up the lighthouse and back down! Your legs are a little wobbly, but it was worth every step.');
+}
+function hostel(){if(!payAny(3500)){say(`A bunk is $35. ${purse()}`);return}bed_('hostel')}
+async function coach(k){
+  if(!canPay(6200))return;
+  await scene(`You find a window seat on the long-distance bus to ${CITIES[k].n}.`,'Skip the ride',async()=>{FX.air();await wait(900);await steps(3,'wood');FX.air();muffle(true);await wait(900);FX.cruise(0,34,true);await wait(9000);tell('Hour after hour, the bus rolls across the Nevada desert.');await wait(12000);tell('The road climbs over the mountains, and winds through tall redwood trees.');await wait(12500);muffle(false);FX.air();await wait(1000)});
+  pass(1020);S.hunger=Math.min(S.hunger,60);S.energy=clamp(S.energy-15,10,100);arrive(k,`You step off the bus and stretch. ${PLACES[k].look()} You had a bite to eat along the way. It is ${clock()}. ${parked()}`);
+}
+// ---------- the woods and the ice caves ----------
+async function gather(o){
+  if(S.energy<12){say('You are too worn out for that. Eat, rest or have a coffee first.');return}
+  await scene(o.start,'Skip ahead',o.run);const m=o.give();pass(40);S.energy=clamp(S.energy-6,0,100);here(m);
+}
+const chopWood=()=>gather({start:'You swing your axe at a tall dead tree.',run:async()=>{for(let i=0;i<7;i++){FX.chop();await wait(850)}FX.treefall();await wait(3300)},give:()=>{S.mat.lumber=(S.mat.lumber||0)+4;return`The tree comes down and you cut 4 boards of lumber. You have ${matText('lumber',S.mat.lumber)}.`}});
+const digStone=()=>gather({start:'You dig into the rocky hillside.',run:async()=>{for(let i=0;i<3;i++){FX.dig();await wait(2500)}FX.thud();await wait(900)},give:()=>{S.mat.stone=(S.mat.stone||0)+4;return`You haul out 4 loads of stone. You have ${matText('stone',S.mat.stone)}.`}});
+const chipIce=()=>gather({start:'With the guide\'s permission, you chip away at the thick ice.',run:async()=>{for(let i=0;i<9;i++){FX.chip();await wait(R(650,950))}FX.iceBag();await wait(1200)},give:()=>{const n=S.wear.coat==='parka'?6:4;S.ice+=n;return`You fill ${n} bags with clear, clean ice.${n===6?' Your warm winter coat let you stay longer.':' Brrr! With a warm winter coat, you could stay longer and gather more.'} You have ${count(S.ice,'bag','bags')} of ice in your cooler.`}});
+function sellIce(){const c=S.ice*200;if(!S.ice){here('The clerk buys bags of ice for $2 each. The Shoshone Ice Caves near Twin Falls are full of it.');return}S.cash+=c;const n=S.ice;S.ice=0;FX.till();here(`You sold ${count(n,'bag','bags')} of ice for ${cents(c)}. ${purse()}`)}
+// ---------- the guided tour of the ice caves ----------
+async function caveTour(){
+  if(S.energy<15){say('It is a long, rough walk. Rest up first. You need at least 15 energy.');return}
+  if(!payAny(1500)){FX.wrong();say(`The tour is $15. ${purse()}`);return}
+  const warm=S.wear.coat==='parka';
+  const guide=(line,secs)=>{talk({bus:sfx,f:125,p:.25,g:.2,n:12});tell(line);return wait(secs*1000)};
+  // careful, uneven steps while the path bends left and right
+  const climb=async(n,bend=0)=>{for(let i=0;i<n;i++){FX.step(0,'rock',i%2);if(Math.random()<.3)N(.2,.28,{f:1300,m:1900,f2:1000,q:.9,g:.16,a:.08,p:bend});if(Math.random()<.35)FX.step(.3+R(0,.1),'rock',Math.random()<.5);if(Math.random()<.2)FX.drip(R(0,.5),R(-.8,.8));await wait(R(620,1050))}};
+  await scene('You leave the hot desert sun behind and follow the guide down into the lava tube.','Skip the tour',async()=>{
+    setRoom(.3);FX.pigeon(0,-.6);FX.pigeon(1.9,.5);await wait(3200);tell('A few pigeons are cooing just outside the entrance.');FX.pigeon(1.4,-.2);await wait(4200);
+    await guide('The guide says: Please do not pick anything up in here, and watch where you put your hands and feet, because snakes like these rocks. You keep your hands to yourself. No snakes today!',11);
+    FX.wings();FX.wings(.25,.3,-.8);await wait(1500);
+    setRoom(1);N(0,4,{f:380,m:650,f2:300,q:1.3,g:.3,a:1.2});await climb(7);
+    await guide('The guide says: This is an extinct lava tube. Part of the roof fell in long ago, and that is our way inside.',9);
+    setRoom(1.6);await climb(6,-.6);tell('The path is narrow and twisting. You feel for each step on the rough, hardened lava.');await climb(9,.6);
+    await guide(warm?'The guide says: It was ninety degrees outside, but it stays around freezing in here. You snuggle into your warm winter coat.':'The guide says: It was ninety degrees outside, but it stays around freezing in here. You shiver and wish you had brought a warm winter coat.',9);
+    setRoom(2.4);await climb(5,-.4);
+    tell('Now your feet find wood. A long bridge stretches over a deep chasm full of ice and water.');
+    for(let i=0;i<17;i++){FX.plank(0,i%2);if(i%3===1)FX.drip(.3,R(-.9,.9),true);if(i%7===5)FX.drip(.55,R(-.9,.9),true);await wait(R(560,760))}
+    setRoom(3);await guide('The guide says: In the 1880s, people cut ice here for the town of Shoshone. Later on, digging in the wrong place let it all melt.',10);
+    await guide('It took years of work to get the air flowing the right way again. By 1962, the ice was back.',9);
+    await climb(5,.3);
+    await guide('The guide stops beside a mother bear and her cub, preserved by the cold. Long ago they came in here and could not get back out. Everyone is quiet for a moment.',11);
+    tell('The guide asks everyone to stand still and just listen.');await wait(3500);
+    for(let i=0;i<8;i++){FX.drip(0,R(-.9,.9),i%3===0);await wait(R(900,1700))}
+    setRoom(2);for(let i=0;i<8;i++){FX.plank(0,i%2);if(i%4===1)FX.drip(.3,R(-.9,.9),true);await wait(620)}
+    setRoom(1.2);tell('You cross back over the bridge and climb toward the light. Warm air touches your face.');await climb(9);FX.good();await wait(700)});
+  const n='Deep inside the Shoshone Ice Caves',first=!S.rec.some(x=>x.n===n);if(first)S.rec.push({n,k:'cave'});
+  pass(45);S.energy=clamp(S.energy-10,0,100);bedKey='';
+  here(`What a tour! It was a long, rough walk, and you made it.${first?' The sound of the cave is saved in your phone, under Sound memories.':''} You are back near the entrance.`);
+}
+// ---------- weather ----------
+const wx=(k=cityOf(),d=day())=>{let h=d*7919;for(const c of k)h=(h*31+c.charCodeAt(0))%100003;return['sunny','sunny','partly cloudy','rainy','breezy','sunny','cloudy','rainy','clear','breezy'][h%10]};
+// ---------- the smartphone ----------
+const PALS=[['Rosa','Guess who finally learned to parallel park? Me!','Nice work! Save me a seat.'],['Dale','I burned my toast again. The smoke alarm is my kitchen timer now.','Ha! Come over, I will cook.'],['Priya','I found the best taco place. We have to go soon.','Yes please! Name the day.'],['Marcus','My cat is sitting on my keyboard. She says hello.','Tell her hello back!'],['June','I heard an owl last night. It sounded so peaceful.','I love that. Thanks for sharing.'],['Hector','Caught a catfish as long as my arm today!','Wow! I am coming with you next time.'],['Wendy','Thinking of you. Hope work is going well!','Thank you! That made my day.'],['Omar','Game night this week? I will bring snacks.','Count me in!'],['Tess','I am knitting you something warm. It is a surprise.','You are the sweetest!'],['Leon','Remember to take a break today, okay?','You too, my friend.']];
+function phone_(){
+  const b=()=>{if(ctx)newBus();here()},P=()=>phone_();
+  const page=(m,l,back=P)=>show(m,[...l,{t:'Back to your phone',f:back}],{q:false,back});
+  const texts=()=>{const p=PALS[(day()*3)%PALS.length],q=PALS[(day()*3+4)%PALS.length],r=S.inHouse?'':S.rent?`Your landlady: Hello ${S.name}, your rent of ${cents(S.rent)} is due.`:`Your landlady: All paid up, thank you! Next rent is due on day ${S.rentDay}.`;FX.ping();
+    page('You have messages.',[p,q].map(x=>({t:`${x[0]}: ${x[1]}`,f:()=>{FX.typeKeys();say(`You text back: ${x[2]}`)}})).concat(r?[{t:r,f:()=>say(S.rent?'You can pay it from the Bank app.':'Nothing to do.')}]:[]))};
+  const bank=()=>page(`Bank app. ${purse()} ${S.inHouse?'You own your home, so there is no rent.':S.rent?`Rent due: ${cents(S.rent)}.`:`Next rent, ${cents(rentNow())}, is due on day ${S.rentDay}.`} Autopay is ${S.auto?'on':'off'}.`,[...(S.rent?[{t:'Pay the rent now, '+cents(S.rent),f:()=>{if(!payAny(S.rent)){FX.wrong();say(`Not enough money. ${purse()}`);return}S.rent=0;FX.card();save();bank()}}]:[]),...(S.inHouse?[]:[{t:S.auto?'Turn rent autopay off':'Turn rent autopay on',f:()=>{S.auto=!S.auto;if(S.auto)autopay(false);FX.good();save();bank()}}])]);
+  const maps=()=>page(`Maps. You are at ${S.place==='home'?PLACES.home.name.toLowerCase():PLACES[S.place].name} in ${full(cityOf())}. ${S.car?carHere()?'Your car is close by. ':parked():''}${S.lot?`Your ${S.stage<6?'building lot':'house'} is in ${CITIES[S.lot].n}. `:''}You live in ${full(S.home)}.`,[...(S.place==='home'?[]:[{t:'Take me home',f:()=>S.home===cityOf()?go_('home'):goHome()}]),{t:'Places around town',f:walkMenu},{t:'Travel to another city',f:travelMenu}]);
+  const weather=()=>page(`Weather for ${full(cityOf())}. Today is ${wx()}. Tomorrow looks ${wx(cityOf(),day()+1)}.`,Object.keys(CITIES).filter(k=>k!==cityOf()).map(k=>({t:`${CITIES[k].n}: ${wx(k)} today`,f:()=>say(`Tomorrow in ${CITIES[k].n} looks ${wx(k,day()+1)}.`)})));
+  const music=()=>page('Music. What would you like to hear?',[['Quiet piano',0],['Front porch strings',1],['Classic arcade',2]].map(x=>({t:x[0],f:()=>{if(ctx)newBus();FX.tune(x[1]);say(`Playing ${x[0]}.`)}})).concat([{t:'Stop the music',f:()=>{if(ctx)newBus();say('Music off.')}}]),()=>{if(ctx)newBus();P()});
+  const memories=()=>page(S.rec.length?'Sound memories. Pick one to hear it again.':'Sound memories. You have none yet. When you see the sights in a city, choose Record this sound to keep it here.',S.rec.map(r=>({t:r.n,f:()=>{if(ctx)newBus();FX.spot(r.k);say(`Playing ${r.n}.`)}})),()=>{if(ctx)newBus();bedKey='';ambience();P()});
+  const pizza=async()=>{if(!payAny(1400)){FX.wrong();say(`A pizza is $14. ${purse()}`);return}await scene('You order a pizza.','Skip the wait',async()=>{FX.typeKeys();await wait(2500);tell('The driver is on the way.');await wait(4000);T(0,.7,{f:659,g:.2});T(.6,1,{f:523,g:.2});await wait(1500);FX.door();await wait(1200)});S.food.pizza=(S.food.pizza||0)+6;pass(30);here('Pizza is here, hot and cheesy! You have 6 slices in your pack.')};
+  show(`Your phone. ${clock()}, ${DAYS[(day()-1)%7]}. ${cap(wx())}.`,[{t:'Messages',f:texts},{t:'Bank',f:bank},{t:'Maps',f:maps},{t:'Weather',f:weather},{t:'Music',f:music},{t:'Sound memories',f:memories},...(S.place==='home'?[{t:'Order a pizza, $14',f:pizza}]:[]),{t:'Put your phone away',f:b}],{q:false,back:b});
+}
+async function bed_(kind){
+  const away=!!kind,rough=kind==='car'||kind==='bench',nap=!away&&!(hour()>=18||hour()<6||S.energy<40);
+  await scene(kind==='motel'?'You check in and sink into the motel bed.':kind==='car'?'You park somewhere quiet and lean the seat back.':kind==='hostel'?'You climb into your bunk. The waves and the foghorn sound softly outside the window.':kind==='bench'?'You settle down on a quiet bench.':nap?'You stretch out for a nap.':'You climb into bed and pull up the covers.','Wake up now',async()=>{
+    FX.paper();await wait(900);if(kind!=='hostel')sleeping=true;ambience();for(let i=0;i<(nap?2:5);i++){FX.snore(0);await wait(4300)}});
+  sleeping=false;const before=S.hunger;let msg;
+  if(nap){pass(90);S.energy=clamp(S.energy+30,0,100);msg=`You wake up from your nap. It is ${clock()}.`}
+  else{const m=S.t%1440,len=hour()<6?Math.max(420-m,240):hour()<18?480:1440-m+420;pass(len);S.hunger=clamp(before+20,0,100);const how=rough?'a little stiff':'rested';S.energy=rough?75:100;msg=`Good morning, ${S.name}. It is ${clock()} on ${DAYS[(day()-1)%7]}, and you feel ${how}.`;if(hour()>=12)msg=`You wake up ${how}. It is ${clock()}.`}
+  if(S.rent&&!S.auto)msg+=` Rent is due: ${cents(S.rent)}.`;bedKey='';here(msg);
+}
+function rent(){
+  if(S.cash<S.rent&&S.bank>=S.rent){S.bank-=S.rent;S.rent=0;FX.paper();here(`Rent paid from the bank. You have ${cents(S.bank)} left in your account.`);return}
+  if(S.cash<S.rent){here(`You owe ${cents(S.rent)} and have ${cents(S.cash)}. The landlady says to pay when you can.`);return}
+  S.cash-=S.rent;S.rent=0;FX.paper();here(`Rent paid. You have ${cents(S.cash)} left.`);
+}
+
+// ---------- bank ----------
+const purse=()=>`You have ${cents(S.cash)} on you and ${cents(S.bank)} in the bank.`;
+function atm(){FX.scan();show(`The cash machine lights up. ${purse()}`,[{t:'Deposit money',f:()=>money('in')},{t:'Withdraw money',f:()=>money('out')},{t:'Back',f:()=>here()}],{back:()=>here()})}
+function money(way){
+  const dep=way==='in',from=dep?S.cash:S.bank,machine=S.place!=='bank',done=()=>here();
+  if(!from){show(dep?'You have no cash to deposit.':'There is no money in your account yet.',[{t:'Back',f:done}],{back:done});return}
+  const go=async c=>{
+    await scene(dep?`You hand over ${cents(c)}.`.replace('hand over',machine?'feed in':'hand over'):machine?`The machine counts out ${cents(c)}.`:`The teller counts out ${cents(c)}.`,'Skip',async()=>{
+      if(machine){FX.scan();await wait(300);FX.scan();await wait(500)}FX.bills();await wait(1500);machine?FX.nozzle():FX.stamp();await wait(900)});
+    S.cash+=dep?-c:c;S.bank+=dep?c:-c;if(dep)autopay(false);
+    here(`${dep?'Deposited':'Withdrew'} ${cents(c)}. `+(S.news.length?`You have ${cents(S.cash)} on you.`:purse()))};
+  const o=[{t:`Everything, ${cents(from)}`,f:()=>go(from)}];
+  if(dep&&from>2000)o.push({t:`Keep $20 and deposit the rest, ${cents(from-2000)}`,f:()=>go(from-2000)});
+  for(const c of[1000,2000,5000,10000])if(c<from)o.push({t:cents(c).replace('.00',''),f:()=>go(c)});
+  show(`How much would you like to ${dep?'deposit':'withdraw'}? ${purse()}`,[...o,{t:'Back',f:done}],{q:false,back:done});
+}
+function autoMenu(){
+  if(S.inHouse){here('You own your home, so there is no rent to pay. Enjoy it!');return}
+  const set=on=>{S.auto=on;FX.paper();FX.stamp(.6);const paid=on&&autopay(false);
+    here(on?(paid?'Rent autopay is on.':`Rent autopay is on. ${S.rent?`You owe ${cents(S.rent)} now, and it will be paid as soon as you deposit enough.`:`On day ${S.rentDay}, ${cents(rentNow())} will come out of your bank account by itself. ${S.bank>=rentNow()?'You already have enough in the bank to cover it.':`Deposit ${cents(rentNow()-S.bank)} more by then to cover it.`}`}`):'Rent autopay is off. You can pay your rent at your apartment.')};
+  show(S.auto?`Rent autopay is on. The next payment is ${cents(rentNow())} on day ${S.rentDay}.`:`With autopay, your rent of ${cents(rentNow())} is paid from your bank account every week, so you never have to remember it.`,[{t:S.auto?'Turn autopay off':'Turn autopay on',f:()=>set(!S.auto)},{t:'Back',f:()=>here()}],{q:!S.auto,back:()=>here()});
+}
+
+// ---------- work ----------
+const WHO=['Rosa','Dale','Priya','Marcus','June','Hector','Wendy','Omar','Tess','Leon','Mei','Gus'];
+const GOODS=[['a coffee',175],['a newspaper',225],['a bag of chips',250],['a bottle of water',150],['a road map',695],['a pack of gum',125],['a hot dog',350],['windshield fluid',475],['a phone charger',1250],['an ice cream bar',275]];
+let W=null;
+function startShift(job){
+  if(S.energy<25){here('You are too worn out to work. Get some rest or have a coffee first. You need at least 25 energy.');return}
+  if(S.hunger>=90){here('Your stomach is growling too loudly to work. Eat something first.');return}
+  W={job,n:0,tips:0,fares:0,who:[...WHO].sort(()=>Math.random()-.5)};ambience();next({cashier:'You tie on an apron and step behind the register.',pump:'You pull on work gloves and head out to the pumps.',taxi:'You climb into the taxi and switch on the roof light.',ride:'You turn on the rideshare app and wait for a request.'}[job]);
+}
+function next(lead=''){if(W.n>=5)return clockOut(lead);W.n++;W.miss=false;({cashier:customer,pump:driver,taxi:rider,ride:rider})[W.job](lead)}
+const early=()=>({t:'Clock out early',f:()=>{W.n--;clockOut('')}});
+const listing=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' and '+a[a.length-1];
+function tip(max){const t=W.miss?0:Math.floor(R(1,max+1))*50+(styled()?50:0);W.tips+=t;return t}
+const thanks=(who,t)=>t?`${who} thanks you and leaves a ${cents(t)} tip. `:`${who} heads off. `;
+
+function customer(lead){
+  FX.shopbell();FX.step(.7,'pavement',0);FX.step(1.2,'pavement',1);
+  const who=W.who[W.n],got=[...GOODS].sort(()=>Math.random()-.5).slice(0,1+Math.floor(R(0,3))),total=got.reduce((a,g)=>a+g[1],0),cash=Math.random()<.7;
+  show(`${lead} Customer ${W.n} of 5. ${who} puts ${listing(got.map(g=>g[0]))} on the counter.`.trim(),[{t:'Scan the items',f:ring},early()]);
+  async function ring(){
+    await scene('You scan the items.','Skip the scanning',async()=>{await wait(500);for(const g of got){FX.scan();await wait(900)}});
+    if(!cash){show(`The total is ${cents(total)}. ${who} hands you a card.`,[{t:'Run the card',f:async()=>{await scene('You run the card.','Skip',async()=>{FX.card();await wait(1500);FX.paper();await wait(600)});next('Approved. '+thanks(who,tip(3)))}}]);return}
+    const paid=[500,1000,2000,5000].find(b=>b>total)||5000,due=paid-total;
+    show(`The total is ${cents(total)}. ${who} hands you ${cents(paid).replace('.00','')}. The register counts out ${cents(due)} in change.`,[{t:'Hand over the change',f:async()=>{await scene('You hand over the change.','Skip',async()=>{FX.till();await wait(1500)});next(thanks(who,tip(4)))}}]);
+  }
+}
+function driver(lead){
+  const who=W.who[W.n],side=pick([-1,1]),car=pick(['pickup','little hatchback','minivan','old station wagon','delivery van','sedan']);
+  FX.car(0,true,side,.3);FX.cardoor(3);
+  const grade=pick(['regular','plus','premium']),fill=Math.random()<.25,goal=fill?Math.floor(R(18,38)):pick([10,15,20,25]);
+  const ORDER=fill?`Fill it up with ${grade}, please.`:`${goal} dollars of ${grade}, please.`;
+  show(`${lead} Driver ${W.n} of 5. ${/^[aeiou]/.test(car)?'An':'A'} ${car} pulls in and ${who} calls out: ${ORDER}`.trim(),[...['regular','plus','premium'].map(g=>({t:g[0].toUpperCase()+g.slice(1),f:()=>{
+    if(g!==grade){W.miss=true;FX.wrong();say(`${who} waves you off: ${ORDER}`);return}pump()}})),early()],{q:false});
+  async function pump(){
+    let flow=null;
+    await scene(fill?`The nozzle is in. The pump will stop by itself when the tank is full.`:`The nozzle is in. The pump will stop by itself at ${goal} dollars.`,'Skip the pumping',async()=>{
+      FX.nozzle();await wait(500);
+      if(ctx&&!skipping){flow=ctx.createBufferSource();const f=ctx.createBiquadFilter(),g=ctx.createGain();flow.buffer=noiseBuf;flow.loop=true;f.type='bandpass';f.frequency.value=620;f.Q.value=.9;g.gain.value=.16;flow.connect(f);f.connect(g);g.connect(sfx);flow.start()}
+      for(let a=1;a<=goal;a++){await wait(380);if(skipping)break;FX.tick();if(a%5===0)bell(0,1175,.16,.2)}
+      if(flow)flow.stop();FX.nozzle();await wait(600)});
+    finish(`The pump stops at ${goal} dollars.`);
+  }
+  function finish(m){
+    const leave=async(clean)=>{await scene(clean?'You wash the windshield.':'You take the payment.','Skip',async()=>{if(clean){FX.squeegee();await wait(2500)}FX.till();await wait(900);FX.cardoor();await wait(800);FX.car(0,false,.3,side);await wait(2400)});
+      if(clean)S.energy=clamp(S.energy-1,0,100);const t=tip(clean?7:3);next(thanks(who,t))};
+    show(m,[{t:'Wash the windshield, then take payment',f:()=>leave(true)},{t:'Just take payment',f:()=>leave(false)}]);
+  }
+}
+function clockOut(lead){
+  const n=W.n,road=W.job==='taxi'||W.job==='ride',base=road?W.fares:n*Math.round(960*CITIES[cityOf()].pay),pay=base+W.tips,tips=W.tips,job=W.job;W=null;
+  if(!n){here('You call it a day before you even start.');return}
+  pass(n*48);S.energy=clamp(S.energy-n*5,0,100);S.cash+=pay;S.shifts++;FX.till();FX.good(.6);
+  here(`${lead.trim()} Shift over. ${road?`You gave ${count(n,'ride','rides')}. Fares`:`You served ${count(n,job==='pump'?'driver':'customer',job==='pump'?'drivers':'customers')}. Wages`} ${cents(base)}, tips ${cents(tips)}. You now have ${cents(S.cash)}. It is ${clock()}.`);
+}
+
+// ---------- pack, settings, saving, help ----------
+function status(){return `You feel ${feel()}. Hunger ${Math.round(S.hunger)} out of 100, where zero is full. Energy ${Math.round(S.energy)} out of 100. ${purse()} ${S.inHouse?'You own your home, so there is no rent.':(S.rent?'Rent due: '+cents(S.rent):'Next rent, '+cents(rentNow())+', is due on day '+S.rentDay)+'. Autopay is '+(S.auto?'on':'off')+'.'}`}
+function packText(){const a=Object.keys(FOOD).filter(k=>S.food[k]>0).map(k=>count(S.food[k],FOOD[k].n,FOOD[k].p));if(S.meals)a.push(count(S.meals,'home-cooked meal','home-cooked meals'));if(S.ice)a.push(count(S.ice,'bag of ice','bags of ice'));for(const k in MAT)if(S.mat[k])a.push(matText(k,S.mat[k]));a.push('your phone','your fishing rod');if(S.car)a.push(`the keys to your ${CARS[S.car].n}, parked ${carHere()?'close by':'in '+CITIES[S.carAt].n}`);if(S.fish.length)a.push(count(S.fish.length,'fish','fish'));return 'In your pack: '+listing(a)+'.'}
+function pack(){show(status()+' '+packText(),[...(S.fish.length?[{t:'List my fish',f:()=>say(S.fish.map(f=>`${f.n}, ${f.lb} pounds, ${cents(f.c)}`).join('. '))}]:[]),{t:'Back',f:()=>here()}],{q:false,back:()=>here()})}
+function options(m){
+  const vol=(k,d)=>{prefs[k]=clamp(prefs[k]+d,0,10);store.set(PREF,prefs);if(ctx){sfx.gain.value=prefs.sfx/10;setAmb()}FX.good();say(`${k==='sfx'?'Sound effects':'Background sounds'} ${prefs[k]*10} percent.`)};
+  const b=()=>S?here():title();
+  show(typeof m==='string'?m:`Settings, saving and help. ${savedWhere()}`,[
+    {t:'Sound effects louder',f:()=>vol('sfx',1)},{t:'Sound effects quieter',f:()=>vol('sfx',-1)},{t:'Background sounds louder',f:()=>vol('amb',1)},{t:'Background sounds quieter',f:()=>vol('amb',-1)},
+    ...(S?[{t:'Copy a backup code',f:copyCode}]:[]),{t:'Load from a backup code',f:loadCode},{t:'How to play',f:help},...(S?[{t:'Save and leave the game',f:()=>{const ok=save();S=null;title(ok?'Your game is saved. See you next time.':'This browser would not save the game. Use a backup code next time.')}}]:[]),{t:'Back',f:b}],{q:false,back:b});
+}
+const pack64=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o))));
+async function copyCode(){
+  const c=pack64(S);try{await navigator.clipboard.writeText(c);say('Backup code copied. Paste it into a note to keep it safe.')}
+  catch(e){const l=field('textarea','code','Copying was blocked. Select this code and copy it');l[1].value=c;l[1].readOnly=true;show('Here is your backup code.',[{t:'Back',f:()=>options()}],{q:false,form:l,back:()=>options()})}
+}
+function field(tag,id,text){const l=document.createElement('label'),i=document.createElement(tag);l.htmlFor=id;l.textContent=text;i.id=id;i.autocomplete='off';return[l,i]}
+// Phones often add extra words, quotes or invisible characters when copying, or drop the end. Work around all of that.
+function readCode(raw){
+  const flat=raw.replace(/[^A-Za-z0-9+/]/g,''),tries=[];for(let i=flat.indexOf('eyJ');i>=0&&tries.length<6;i=flat.indexOf('eyJ',i+1))tries.push(flat.slice(i));if(flat.startsWith('yJ'))tries.push('e'+flat);if(flat.startsWith('J2IjoxL'))tries.push('ey'+flat);
+  for(const t of tries){
+    let bytes='';for(let n=t.length-t.length%4;n<=t.length;n++)try{bytes=atob(t.slice(0,n)+'='.repeat((4-n%4)%4))}catch(e){}
+    let text='';for(let cut=0;cut<4&&!text;cut++)try{text=decodeURIComponent(escape(bytes.slice(0,bytes.length-cut)))}catch(e){}
+    if(!text){text=bytes}
+    // stop at the end of the first complete object, or close whatever was left open
+    let open=[],str=false,esc=false,safe=[];
+    for(let i=0;i<text.length;i++){const c=text[i];if(str){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')str=false;continue}
+      if(c==='"')str=true;else if(c==='{'||c==='[')open.push(c==='{'?'}':']');else if(c==='}'||c===']'){open.pop();if(!open.length){try{const d=mend(JSON.parse(text.slice(0,i+1)));if(d)return d}catch(e){}break}}
+      else if(c===',')safe.push([i,[...open].reverse().join('')])}
+    for(const[i,end]of safe.reverse())try{const d=mend(JSON.parse(text.slice(0,i)+end));if(d&&Number.isFinite(d.t))return d}catch(e){}
+  }
+  return null;
+}
+function loadCode(){
+  const f=field('textarea','code','Backup code');
+  show('Paste your backup code in the box, then choose Load.'+(S?' It replaces the game you are playing now.':''),[{t:'Load',f:()=>{const d=readCode($('code').value);
+    if(!valid(d)){FX.wrong();say('That code did not work. Make sure you pasted all of it.');return}keepOld(best());cart={},wasHome=false,S=tidy(upgrade(d));bedKey='';here(`Welcome back, ${S.name}. ${PLACES[S.place].look()}`)}},{t:'Back',f:()=>options()}],{q:false,form:f,back:()=>options()});
+}
+function help(){
+  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, eat, sleep, and pay the rent once a week. The bank keeps your savings and can pay the rent for you. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run between Salt Lake City, Denver, Omaha and Chicago, and a shuttle bus runs to Twin Falls, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Your game saves by itself.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
+}
+
+// ---------- saving: on this phone, and a private copy in the player's Claude account ----------
+const PREV='cedarbend.previous.v1';
+const num=(v,d)=>Number.isFinite(v)?v:d;
+// Mends a save with a damaged field instead of hiding the whole game
+function mend(d){
+  if(!d||typeof d!=='object'||typeof d.name!=='string')return null;
+  const f=fresh(d.name),o={...d,v:1};
+  for(const k of['t','cash','energy','hunger','meals','rent','rentDay'])o[k]=num(d[k],f[k]);
+  if(!Object.hasOwn(PLACES,o.place))o.place='home';if(!o.food||typeof o.food!=='object')o.food={};
+  o.fish=Array.isArray(d.fish)?d.fish.filter(x=>x&&typeof x.n==='string'&&Number.isFinite(x.lb)&&Number.isFinite(x.c)):[];
+  o.gid=typeof d.gid==='string'?d.gid:'old-'+d.name;o.at=num(d.at,0);return valid(o)?o:null;
+}
+const newer=(a,b)=>!a?b:!b?a:b.at>a.at?b:a;
+const cloud={doc:null,prevDoc:null,main:null,prev:null,state:'off',busy:false,due:false,last:0,timer:0};
+const unpack=s=>{try{return s.exists?mend(JSON.parse(s.data().json)):null}catch(e){return null}};
+const packed=d=>({json:JSON.stringify(d),at:d.at||0});
+const best=()=>newer(mend(store.get(KEY)),cloud.main), before=()=>{const a=newer(mend(store.get(PREV)),cloud.prev),b=best();return a&&!(b&&a.gid===b.gid)?a:null};
+function keepOld(d){if(!d)return;store.set(PREV,d);cloud.prev=d;if(cloud.state==='on')cloud.prevDoc.set(packed(d)).catch(()=>{})}
+function save(){
+  S.at=Date.now();const ok=store.set(KEY,S);window.claude?.hot?.snapshot?.(()=>({S}));cloud.due=true;pushSoon();return ok||cloud.state==='on';
+}
+function pushSoon(){if(cloud.state!=='on'||cloud.busy||cloud.timer||!cloud.due)return;cloud.timer=setTimeout(push,Math.max(400,4000-(Date.now()-cloud.last)))}
+async function push(){
+  clearTimeout(cloud.timer);cloud.timer=0;if(cloud.state!=='on'||cloud.busy||!cloud.due)return;const d=S?JSON.parse(JSON.stringify(S)):mend(store.get(KEY));if(!d)return;
+  cloud.busy=true;cloud.due=false;cloud.last=Date.now();
+  try{if(cloud.main&&cloud.main.gid!==d.gid&&cloud.prev?.gid!==cloud.main.gid){cloud.prev=cloud.main;await cloud.prevDoc.set(packed(cloud.main))}
+    await cloud.doc.set(packed(d));cloud.main=d}catch(e){cloud.due=true}
+  cloud.busy=false;pushSoon();
+}
+async function connect(){
+  if(!window.claude?.use)return;
+  try{
+    const[db,user]=await Promise.all([claude.use('db'),claude.use('user')]);if(!db||!user)return;const id=await user.id();if(!id)return;
+    cloud.doc=db.doc(`data/users/${id}/game`);cloud.prevDoc=db.doc(`data/users/${id}/previous`);
+    for(let i=0;i<4;i++){ // only trust an answer from the server before writing anything
+      try{const[a,b]=await Promise.all([cloud.doc.get(),cloud.prevDoc.get()]);
+        if(!a.metadata?.fromCache||a.exists){cloud.main=unpack(a);cloud.prev=unpack(b);cloud.state='on';break}}catch(e){}
+      await new Promise(r=>setTimeout(r,3000*(i+1)))}
+    if(cloud.state!=='on')return;
+    const mine=mend(store.get(KEY));
+    if(!S&&onTitle){const quiet=!document.activeElement||document.activeElement===document.body,m='Your saved game is ready.';
+      if(cloud.main&&(!mine||cloud.main.at>mine.at)){title(m,quiet);if(quiet)say(m)}else if(before()&&!items.some(x=>x.t.startsWith('Go back')))title(mine?'Your games are ready.':m,quiet)}
+    if(S||(mine&&(!cloud.main||mine.at>cloud.main.at))){cloud.due=true;pushSoon()}
+  }catch(e){}
+}
+const savedWhere=()=>cloud.state==='on'?'Your game saves by itself, on this device and in your Claude account.':'Your game saves by itself on this device.';
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&S)push()});
+
+// ---------- title ----------
+let onTitle=false;
+function title(m,nofocus){
+  W=null;const old=best(),prior=before(),load=(d,back)=>()=>{audio();if(back)keepOld(best());cart={},wasHome=false,S=tidy(upgrade(JSON.parse(JSON.stringify(d))));bedKey='';here(`Welcome back, ${S.name}. ${PLACES[S.place].look()}`)};
+  const day_=d=>Math.floor(d.t/1440)+1;
+  show(m||'A small-town life, one day at a time.',[...(old?[{t:`Continue as ${old.name}, day ${day_(old)}`,f:load(old)}]:[]),{t:'New game',f:()=>{audio();begin(!!old)}},...(prior?[{t:`Go back to an earlier game, ${prior.name}, day ${day_(prior)}`,f:load(prior,true)}]:[]),{t:'Settings and help',f:()=>{audio();options()}}],{nofocus});
+  onTitle=true;
+  bedKey='';ambience();
+}
+function begin(over){
+  const f=field('input','name','Your name');f[1].maxLength=24;f[1].onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();go()}};
+  const go=()=>{keepOld(best());cart={};wasHome=true;S=fresh($('name').value.trim()||'Neighbor');bedKey='';here(`Welcome to Cedar Bend, ${S.name}. This is your new apartment. You have $40, a fishing rod and a little food. The gas station is hiring, and the river dock is a good place to fish.`)};
+  show(over?'What is your name? Your saved game is kept too, and you can go back to it from the title screen.':'What is your name?',[{t:'Move in',f:go},{t:'Back',f:()=>title()}],{q:false,form:f,back:()=>title()});
+}
+
+// ---------- keyboard ----------
+addEventListener('keydown',e=>{
+  const el=document.activeElement,inBox=el===kb,typing=!inBox&&/INPUT|TEXTAREA/.test(el?.tagName||'')&&!stale.has(el);
+  if(inBox)kbSeen=Date.now();
+  if(e.key==='Escape'&&back){e.preventDefault();back();return}
+  if(typing||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key==='Enter'&&e.shiftKey){e.preventDefault();if(e.repeat)return;audio();if(quick)quick.f();else say('Choose from the menu here.');return}
+  const b=[...$('menu').children].filter(x=>!stale.has(x)),i=inBox?kbAt:b.indexOf(el),go=n=>{e.preventDefault();n=(n+b.length)%b.length;if(inBox){kbAt=n;kbMark();if(items[n])kbSay(items[n].t)}else b[n]?.focus()};
+  if(inBox&&(e.key==='Enter'||e.key===' ')){e.preventDefault();if(e.repeat)return;audio();if(kbAt<0)kbSay('Press the down arrow to go through the menu, then Enter to choose.');else items[kbAt]?.f();return}
+  if(inBox&&e.key.length===1)e.preventDefault();
+  if(e.key==='ArrowDown'||e.key==='ArrowRight')return go(i<0?startAt:i+1);if(e.key==='ArrowUp'||e.key==='ArrowLeft')return go(i<0?startAt-1:i-1);if(e.key==='Home')return go(0);if(e.key==='End')return go(b.length-1);
+  if(e.repeat)return;const k=e.key.toLowerCase();
+  if(k==='p'&&S&&free){e.preventDefault();audio();phone_();return}
+  if(k==='r'){say(lastSaid);return}if(!S)return;
+  const m={s:status,m:purse,t:()=>`${clock()}, ${DAYS[(day()-1)%7]}, day ${day()}.`,i:packText}[k];
+  if(m){const keep=lastSaid;say(m());lastSaid=keep}
+});
+
+// ---------- pictures for sighted friends ----------
+let drawn='';
+function draw(){
+  const p=S?S.place:'dock',h=S?hour():18,mode=h>=20||h<6?'n':h>=17||h<8?'s':'d',id=p+mode+(p==='lot'?S.stage:'');if(id===drawn)return;drawn=id;
+  const C={d:['#58b7e6','#d9f1f4','#6f9a5b','#3f7350','#4b98ad'],s:['#e2705a','#ffd9a0','#86664f','#5a4038','#a9655c'],n:['#131a3a','#3a3f74','#25324a','#182238','#22335c']}[mode],lit=mode==='d'?'#cfe9ee':'#ffd67a';
+  const win=(x,y,w,h2)=>`<rect x="${x}" y="${y}" width="${w}" height="${h2}" fill="${lit}"/><path d="M${x} ${y+h2}h${w}v-4h-${w}z" fill="#0003"/>`;
+  const sky=`<defs><linearGradient id="sk" x2="0" y2="1"><stop stop-color="${C[0]}"/><stop offset="1" stop-color="${C[1]}"/></linearGradient></defs><rect width="800" height="330" fill="url(#sk)"/>`+(mode==='n'?'<circle cx="640" cy="60" r="24" fill="#f4ecd0"/>'+Array.from({length:26},(_,i)=>`<circle cx="${i*197%800}" cy="${i*61%140}" r="1.4" fill="#fff"/>`).join(''):`<circle cx="620" cy="${mode==='s'?165:62}" r="32" fill="#fff1bd"/>`);
+  const hills=`<path d="M0 200C120 130 220 150 330 185S560 120 800 180V330H0z" fill="${C[2]}"/><path d="M0 235C180 185 300 225 460 215S680 190 800 225V330H0z" fill="${C[3]}"/>`;
+  const road='<path d="M0 268H800V330H0z" fill="#4a4649"/><path d="M0 262H800v8H0z" fill="#b9aea4"/><path d="M20 300h70m60 0h70m60 0h70m60 0h70m60 0h70m60 0h70" stroke="#f5e9c9" stroke-width="5"/>';
+  const shopF=(x,w,y,c,a)=>`<rect x="${x}" y="${y}" width="${w}" height="${264-y}" fill="${c}"/><rect x="${x}" y="${y}" width="${w}" height="9" fill="#0003"/>${win(x+14,y+22,24,30)}${win(x+w-38,y+22,24,30)}<path d="M${x+6} 198h${w-12}l6 20H${x}z" fill="${a}"/>${win(x+14,220,w-62,30)}<rect x="${x+w-38}" y="220" width="24" height="44" fill="#3a2621"/>`;
+  const carS=(x,c)=>`<ellipse cx="${x+58}" cy="291" rx="66" ry="6" fill="#0004"/><path d="M${x} 284v-20q2-9 18-11l16-20q4-5 14-5h28q9 0 15 7l14 17q15 2 16 13v19z" fill="${c}"/><path d="M${x+28} 252l12-15h14v15zM${x+59} 237h16q5 0 8 4l9 11H${x+59}z" fill="${lit}"/><circle cx="${x+28}" cy="284" r="11" fill="#1c1a1d"/><circle cx="${x+93}" cy="284" r="11" fill="#1c1a1d"/><circle cx="${x+28}" cy="284" r="4" fill="#ccc"/><circle cx="${x+93}" cy="284" r="4" fill="#ccc"/>`;
+  const room=c=>`<rect width="800" height="330" fill="${c}"/><path d="M0 262H800V330H0z" fill="#8a5a3c"/><path d="M0 262H800v6H0z" fill="#0003"/>`;
+  const art={
+    street:sky+hills+shopF(40,150,130,'#b8543f','#f3e6da')+shopF(190,170,104,'#e3b67a','#2d6f7c')+shopF(360,140,142,'#6d7f92','#b3261e')+shopF(500,180,116,'#c98468','#f0c35b')+shopF(680,130,136,'#8b5d66','#f3e6da')+road+carS(470,'#2d6f7c'),
+    gas:sky+hills+`<rect x="70" y="150" width="250" height="114" fill="#efe4d8"/><rect x="70" y="150" width="250" height="22" fill="#b3261e"/><text x="195" y="167" text-anchor="middle" font-family="Overpass,Arial" font-weight="800" font-size="16" fill="#fff">FUEL</text>${win(90,188,120,50)}<rect x="240" y="188" width="46" height="76" fill="#3a2621"/><rect x="400" y="104" width="340" height="30" fill="#b3261e"/><path d="M400 128h340v8H400z" fill="#0004"/><rect x="450" y="134" width="12" height="130" fill="#ddd"/><rect x="670" y="134" width="12" height="130" fill="#ddd"/>`+[510,600].map(x=>`<rect x="${x}" y="196" width="40" height="68" rx="4" fill="#efe4d8"/>${win(x+7,204,26,16)}<path d="M${x+40} 214q16 12 6 40" fill="none" stroke="#1c1a1d" stroke-width="4"/>`).join('')+road+carS(560,'#e3b04b'),
+    dock:sky+hills+`<path d="M0 226H800V330H0z" fill="${C[4]}"/><path d="M40 246h120m80 14h160m90-18h130m-420 44h110m270-8h150" stroke="#fff" stroke-opacity=".35" stroke-width="4" stroke-linecap="round"/>`+[60,110,700,755].map((x,i)=>`<path d="M${x} ${120+i*6}l34 70h-16l22 46h-80l22-46h-16z" fill="${mode==='n'?'#101a2b':'#2c5743'}"/>`).join('')+`<path d="M210 330L330 262H470L590 330z" fill="#9a6a45"/><path d="M252 306H548M290 285H510M330 262H470" stroke="#6b4529" stroke-width="4"/><path d="M452 262v-24q0-14 12-14t12 14v24z" fill="#b3261e"/><circle cx="464" cy="212" r="11" fill="#c98b66"/><path d="M450 209q14-16 28 0z" fill="#3a2621"/><path d="M470 240L560 168" stroke="#3a2621" stroke-width="4"/><path d="M560 168Q612 190 622 262" fill="none" stroke="#fff" stroke-width="1.5"/><circle cx="622" cy="264" r="5" fill="#fff"/>`,
+    home:room('#d98d6a')+`<rect x="70" y="50" width="170" height="130" fill="#fff6ea"/><rect x="80" y="60" width="150" height="110" fill="${C[0]}"/><path d="M80 170v-34q40-26 76-8t74-6v48z" fill="${C[2]}"/><path d="M155 60v110M80 115h150" stroke="#fff6ea" stroke-width="7"/><circle cx="330" cy="84" r="26" fill="#fff6ea"/><path d="M330 66v18l12 8" fill="none" stroke="#3a2621" stroke-width="4"/><rect x="290" y="196" width="240" height="70" rx="12" fill="#2d6f7c"/><rect x="306" y="156" width="208" height="52" rx="12" fill="#3b8593"/><rect x="600" y="170" width="150" height="94" fill="#efe4d8"/><rect x="616" y="200" width="118" height="50" rx="6" fill="#3a3437"/><path d="M618 162h52v8h-52zM636 150h70v14h-70z" fill="#3a3437"/><path d="M706 156h38" stroke="#3a3437" stroke-width="6"/>`,
+    bank:room('#d9d3c4')+[60,220,580,740].map(x=>`<rect x="${x-16}" y="40" width="32" height="222" fill="#f7f2e6"/><path d="M${x+6} 40h10v222h-10z" fill="#0002"/><path d="M${x-24} 30h48v14h-48zM${x-24} 250h48v14h-48z" fill="#efe7d3"/>`).join('')+`<circle cx="400" cy="130" r="66" fill="#6d7f92"/><circle cx="400" cy="130" r="50" fill="#93a4b4"/><path d="M400 92v76M362 130h76M373 103l54 54M427 103l-54 54" stroke="#4b5a69" stroke-width="7"/><circle cx="400" cy="130" r="12" fill="#efe7d3"/><circle cx="318" cy="166" r="17" fill="#a86f4e"/><path d="M300 164q2-22 18-22t18 22q-18-10-36 0z" fill="#2a1c18"/><path d="M288 226v-22q2-18 30-18t30 18v22z" fill="#2d6f7c"/><path d="M250 212H550V290H250z" fill="#7a4a30"/><path d="M240 204H560v14H240z" fill="#4d2d1d"/><path d="M270 232h110v44H270zM420 232h110v44H420z" fill="#8f5a3b"/>`,
+    market:room('#ecd9b4')+[40,300,560].map((x,j)=>`<rect x="${x}" y="70" width="200" height="194" fill="#7a5038"/>`+[90,150,210].map((y,k)=>`<rect x="${x+10}" y="${y-10}" width="180" height="46" fill="#4d3023"/>`+Array.from({length:7},(_,i)=>`<rect x="${x+16+i*24}" y="${y+(i*5+k*3)%9}" width="19" height="${36-(i*5+k*3)%9}" rx="${(k+j)%2?9:3}" fill="${['#b3261e','#f0c35b','#6f9a5b','#efe4d8','#2d6f7c'][(i+k+j)%5]}"/>`).join('')).join('')).join('')
+  };
+  const sky2=(seed,hi,n)=>Array.from({length:n},(_,i)=>{const w=800/n,h=(hi*.35+(i*seed*37%100)/100*hi*.65),x=i*w,y=264-h;return`<rect x="${x}" y="${y}" width="${w-5}" height="${h}" fill="${['#6d7f92','#8b5d66','#4b5a69','#a87457','#2d6f7c'][(i*seed)%5]}"/><rect x="${x+w-17}" y="${y}" width="12" height="${h}" fill="#0002"/>`+Array.from({length:Math.floor((h-12)/20)},(_,k)=>[0,1].map(q=>(i+k*3+q)%4?`<rect x="${x+9+q*17}" y="${y+10+k*20}" width="9" height="11" fill="${lit}"/>`:'').join('')).join('')}).join('');
+  const peaks='<path d="M0 200L90 95L170 165L270 60L380 170L480 80L590 175L690 90L800 190V330H0z" fill="#6f7a92"/><path d="M240 92L270 60L306 95L285 88L268 100zM455 104L480 80L508 106L484 98zM70 119L90 95L112 114L92 108z" fill="#fff"/>';
+  if(p==='slc'||p==='den')art[p]=sky+peaks+sky2(p==='slc'?3:7,p==='slc'?110:150,16)+road+carS(330,'#e3b04b');
+  if(p==='oma')art[p]=sky+hills+sky2(4,115,15)+road+carS(330,'#e3b04b');
+  if(p==='chi')art[p]=sky+`<path d="M0 214H800V270H0z" fill="${C[4]}"/>`+sky2(9,205,17)+'<path d="M392 20h12v30h-12zM420 20h12v30h-12z" fill="#2b2629"/><path d="M372 50h80v214h-80z" fill="#2b2629"/><path d="M372 50h26v60h-26z" fill="#3b3538"/>'+road+carS(330,'#e3b04b');
+  if(p==='twin')art[p]=sky+`<path d="M0 170H800V330H0z" fill="#b98058"/><path d="M150 170L250 300H550L650 170z" fill="#8a5a3c"/><path d="M235 282H565L550 330H250z" fill="${C[4]}"/><path d="M185 250Q400 90 615 250" fill="none" stroke="#5b4a48" stroke-width="9"/><path d="M0 160H800v14H0z" fill="#5b4a48"/><path d="M210 172v60M250 172v36M290 172v18M510 172v18M550 172v36M590 172v60" stroke="#5b4a48" stroke-width="5"/>`+`<g transform="translate(330 -133)">${carS(0,'#e3b04b')}</g>`;
+  if(p==='garage')art[p]=sky+hills+`<rect x="230" y="110" width="340" height="154" fill="#e3b67a"/><rect x="230" y="110" width="340" height="30" fill="#2d6f7c"/><text x="400" y="131" text-anchor="middle" font-family="Overpass,Arial" font-weight="800" font-size="18" fill="#fff">CAB AND AUTO</text><path d="M250 160h140v104H250zM410 160h140v104H410z" fill="#4d3b35"/><path d="M250 180h140M250 200h140M410 180h140M410 200h140" stroke="#0004" stroke-width="3"/>`+road+carS(260,'#f0c35b')+'<rect x="304" y="228" width="26" height="9" rx="2" fill="#fff"/>'+carS(420,'#b3261e');
+  if(p==='mall')art[p]=room('#e9dccb')+[30,290,550].map((x,j)=>`<rect x="${x}" y="70" width="220" height="194" fill="${['#2d6f7c','#b3261e','#e3b67a'][j]}"/><rect x="${x+14}" y="104" width="192" height="146" fill="#fff1d6"/><path d="M${x+60} 250v-70q0-22 22-24l8-10 8 10q22 2 22 24v70z" fill="${['#c98468','#2d6f7c','#8b5d66'][j]}"/><circle cx="${x+90}" cy="134" r="13" fill="#a86f4e"/><rect x="${x+140}" y="190" width="46" height="60" fill="${['#f0c35b','#6d7f92','#b3261e'][j]}"/><path d="M${x+150} 190q0-20 13-20t13 20" fill="none" stroke="#3a2621" stroke-width="4"/>`).join('');
+  if(p==='hard')art[p]=room('#d9b98a')+[40,300,560].map((x,j)=>`<rect x="${x}" y="60" width="200" height="204" fill="#6b4529"/>`+[0,1,2,3].map(k=>`<rect x="${x+12}" y="${78+k*46}" width="176" height="34" fill="${j===1?['#b9aea4','#8a8f96','#b9aea4','#8a8f96'][k]:'#e3b67a'}"/><path d="M${x+12} ${95+k*46}h176" stroke="#0003" stroke-width="3"/>`).join('')).join('')+'<path d="M255 262l24-150h14l-24 150z" fill="#b3261e"/><path d="M262 104h50v20h-50z" fill="#4a4649"/>';
+  if(p==='woods')art[p]=sky+hills+`<path d="M0 262H800V330H0z" fill="${C[3]}"/>`+Array.from({length:11},(_,i)=>{const x=20+i*74,y=60+(i*37)%60;return`<rect x="${x+20}" y="200" width="14" height="76" fill="#4d3023"/><path d="M${x+27} ${y}l44 76h-22l30 60h-104l30-60h-22z" fill="${mode==='n'?(i%2?'#101a2b':'#17263a'):(i%2?'#2c5743':'#3a6b50')}"/>`}).join('')+'<path d="M300 292h170q14 0 14 14t-14 14H300z" fill="#8a5a3c"/><circle cx="300" cy="306" r="14" fill="#e3b67a"/><circle cx="300" cy="306" r="7" fill="#c98468"/>';
+  const sea2=`<path d="M0 190H800V330H0z" fill="${C[4]}"/><path d="M40 214h150m90 12h190m100-16h160M120 240h110m200 4h170" stroke="#fff" stroke-opacity=".5" stroke-width="4" stroke-linecap="round"/>`;
+  if(p==='brag')art[p]=sky+sea2+shopF(40,150,140,'#e3b67a','#2d6f7c')+shopF(190,170,112,'#6d9aa8','#f3e6da')+shopF(360,140,146,'#c98468','#f0c35b')+shopF(500,180,122,'#f3e6da','#b3261e')+shopF(680,130,142,'#8b5d66','#f3e6da')+road+carS(330,'#e3b04b');
+  if(p==='beach')art[p]=sky+sea2+`<path d="M0 262Q300 236 800 268V330H0z" fill="${mode==='n'?'#5a5563':'#ecd9a8'}"/><path d="M150 292Q400 196 690 262" fill="none" stroke="#fffaf0" stroke-width="11" stroke-linecap="round"/>`+Array.from({length:9},(_,i)=>{const x=290+i*30;return`<path d="M${x} ${238-Math.sin(i/3)*6}q-26 26 -8 ${60-i*3}" fill="none" stroke="#fffaf0" stroke-width="6" stroke-linecap="round"/>`}).join('')+'<path d="M70 306q30-44 110-26l44 6-40 14q-70 26-114 6z" fill="#fffaf0"/><circle cx="168" cy="288" r="5" fill="#3a2621"/><path d="M690 262l44-18-14 22 20 18z" fill="#fffaf0"/>';
+  if(p==='pigeon')art[p]=sky+sea2+`<path d="M330 330Q340 236 420 226L800 214V330z" fill="${C[3]}"/><path d="M330 330Q340 236 420 226l-30 104z" fill="#5b4a48"/><path d="M520 222l10-150h44l10 150z" fill="#fffaf0"/><path d="M556 72h18l10 150h-20z" fill="#0002"/><path d="M518 66h68v8h-68z" fill="#1c1a1d"/><rect x="534" y="38" width="36" height="28" fill="${mode==='d'?'#cfe9ee':'#ffd67a'}"/><path d="M528 38l24-20 24 20z" fill="#1c1a1d"/>${win(546,110,12,18)}${win(546,150,12,18)}<path d="M640 222v-36l40-22 40 22v36z" fill="#fffaf0"/><path d="M632 190l48-28 48 28z" fill="#b3261e"/>${win(654,194,18,16)}${win(690,194,18,16)}${mode==='n'?'<path d="M534 52L200 10V96zM570 52L800 20V84z" fill="#ffd67a" opacity=".3"/>':''}`;
+  if(p==='caves')art[p]='<rect width="800" height="330" fill="#2b2629"/><path d="M90 330Q60 60 400 40T710 330z" fill="#3f5c74"/><path d="M170 330Q160 110 400 96T630 330z" fill="#6f9dbb"/><path d="M260 330Q260 170 400 160T540 330z" fill="#cfe9f2"/><path d="M0 286Q400 250 800 286V330H0z" fill="#a9d5e6"/><path d="M190 90l10 60 12-66M270 60l12 84 14-88M520 58l12 90 14-86M600 88l10 56 12-50" fill="#e6f6fb"/><path d="M360 286l20-70 26 70zM430 290l14-46 18 46z" fill="#fff"/><path d="M60 296q120-14 200-6m260 2q120-10 220 4" stroke="#fff" stroke-opacity=".6" stroke-width="4" fill="none"/>';
+  if(p==='lot'){const g=S.stage;art[p]=sky+hills+'<path d="M0 262H800V330H0z" fill="#8a6a45"/>'+(g>0?'<rect x="250" y="248" width="300" height="22" fill="#b9aea4"/>':'<path d="M250 262v-26M550 262v-26M250 244H550" stroke="#fff" stroke-width="4"/>')+(g>1?`<rect x="262" y="150" width="276" height="98" fill="${g>5?'#f3e6da':'#e3b67a'}"/>`:'')+(g>2?'<path d="M236 154L400 74L564 154z" fill="#b3261e"/>':'')+(g>3?win(284,176,48,36)+win(468,176,48,36)+'<rect x="376" y="178" width="48" height="70" fill="#2d6f7c"/><circle cx="414" cy="214" r="4" fill="#f0c35b"/>':'')+(g>4?'<path d="M470 96v-34h26v48z" fill="#8b5d66"/>':'')+(g<6?'<path d="M600 262h110l-8-14H608zM606 246h98l-8-14h-82z" fill="#e3b67a"/>':'')}
+  $('pic').innerHTML=`<svg viewBox="0 0 800 330" preserveAspectRatio="xMidYMax slice">${art[p]}</svg>`;
+}
+const boot=d=>{const h=mend(d?.S);if(h&&newer(mend(store.get(KEY)),h)===h)store.set(KEY,h);title(undefined,true);connect()};
+const hot=window.claude?.hot;hot?.ready?hot.ready(boot):boot(hot?.data);
+}
+</script>
+</body>
+</html>
