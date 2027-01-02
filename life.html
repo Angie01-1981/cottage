@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="game-version" content="32">
+<meta name="game-version" content="33">
 <title>Cedar Bend life simulator</title>
 <meta name="claude:search" content="Cedar Bend is a menu-driven audio life simulator that starts in a small modern river town. The player works as a gas station cashier, pump attendant, taxi or rideshare driver, buys a car and travels by highway, plane, train or bus to real cities from Sacramento and Fort Bragg to Chicago and Detroit, fishes from a dock, shops, saves money at a bank, cooks, eats, sleeps and pays rent. Made for screen readers, keyboard and touch, with generated spatial sound and an illustrated scene of each place. Also called an audio game, life sim or town sim.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -2029,7 +2029,10 @@ const LIVE=!window.claude&&/^https?:$/.test(location.protocol);
 // through the game's own mixer. A station that does not allow that, or comes out silent, plays the plain way instead.
 let liveOn='',liveEl_=null,liveT=0,mixT=0,plain=null,mixed=null,liveVia='';
 const HUSH='data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
-const canVol=(()=>{try{const a=document.createElement('audio');a.volume=.3;return Math.abs(a.volume-.3)<.05}catch(e){return false}})();
+// Newer iPhones seem to accept a change of volume and then quietly undo it a moment later, so never trust them, and look twice elsewhere
+const onIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+let canVol=!onIOS;
+if(canVol)try{const a=document.createElement('audio'),ok=()=>Math.abs(a.volume-.3)<.05;a.volume=.3;canVol=ok();setTimeout(()=>{canVol=canVol&&ok()},50)}catch(e){canVol=false}
 const level=()=>((prefs.rad??4)/10)**1.6;
 const plainEl=()=>{if(!plain){plain=new Audio();plain.preload='none';wire(plain,'plain')}return plain};
 function mixEl(){if(!mixed&&ctx){const a=new Audio();a.preload='none';a.crossOrigin='anonymous';wire(a,'mix');const s=ctx.createMediaElementSource(a),g=ctx.createGain(),n=ctx.createAnalyser();n.fftSize=2048;s.connect(n);n.connect(g);g.connect(ctx.destination);mixed={a,g,n}}return mixed}
@@ -2184,7 +2187,8 @@ async function quiz(){
 
 // ---------- what is new, and noticing a newer version ----------
 // For every update: raise VER here and in the game-version line at the top of the page, and add a line to NEWS
-const VER=32,NEWS=[
+const VER=33,NEWS=[
+ [33,'January 2, 2027','A fix for the volume of real radio stations on iPhones and iPads.'],
  [32,'January 2, 2027','The radio has its own volume now. Press comma for quieter and period for louder, or use Radio louder and Radio quieter in the menus. It also starts out quieter than before.'],
  [31,'January 2, 2027','Every home has a television now! Watch the news, a cooking show, a mystery in six parts, a cartoon, and a game show that you can play along with. The radio plays at home, too. Press U to change it.'+(LIVE?' You can also find real radio stations. At home, choose Heat, air, windows and radio, and then Find a real radio station.':'')],
  [30,'January 1, 2027','You can adopt children and pets, drive a truck from city to city, take a boat trip in every city, and go fishing right from the town menu. There is a mailbox at home, and every holiday has a celebration and a present. From now on, the game will tell you when something is new.'],
