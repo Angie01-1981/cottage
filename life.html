@@ -48,8 +48,8 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){retu
 const prefs=Object.assign({sfx:8,amb:4,chat:true},store.get(PREF)||{});
 
 // ---------- game state. Money is kept in cents, time in minutes since day 1 midnight ----------
-const extras=()=>({fridge:{food:{},fish:[]},pantry:{food:{}},ice:0,mat:{},clothes:[],wear:{},things:[],lot:null,stage:0,inHouse:false,rec:[],bluff:false,win:false,gender:null,clean:85,cab:{win:false,fan:0,mode:'off',radio:0},house:{fan:0,mode:'off'},loan:{owe:0,week:0,day:0},gid:Math.random().toString(36).slice(2),at:0});
-const fresh=name=>({v:1,name,place:'home',t:8*60,cash:4000,energy:100,hunger:20,food:{apple:2,sandwich:1},fish:[],meals:0,rent:0,rentDay:8,shifts:0,caught:0,bank:0,auto:false,news:[],car:null,carAt:'bend',home:'bend',loc:'bend',...extras()});
+const extras=()=>({fridge:{food:{},fish:[]},pantry:{food:{}},ice:0,mat:{},clothes:[],wear:{},things:[],lot:null,stage:0,inHouse:false,rec:[],bluff:false,win:false,gender:null,clean:85,cab:{win:false,fan:0,mode:'off',radio:0},house:{fan:0,mode:'off'},loan:{owe:0,week:0,day:0},since:'2026-12-20',hol:[],mail:[],mailDay:0,mailN:0,pets:[],kids:[],call:null,hauls:0,gid:Math.random().toString(36).slice(2),at:0});
+const fresh=name=>({v:1,name,place:'home',t:8*60,cash:4000,energy:100,hunger:20,food:{apple:2,sandwich:1},fish:[],meals:0,rent:0,rentDay:8,shifts:0,caught:0,bank:0,auto:false,news:[],car:null,carAt:'bend',home:'bend',loc:'bend',...extras(),since:iso(new Date(Date.now()-6048e5))});
 let S=null;
 const FOOD={ // hunger relief, energy lift, price
  apple:{n:'apple',p:'apples',h:12,e:0,c:100,snd:'crunch'},
@@ -88,6 +88,13 @@ function tidy(d){ // fills in anything an older save does not have, and drops an
   {const l=e.loan&&typeof e.loan==='object'?e.loan:{};d.loan={owe:n(l.owe,LOANMAX),week:Math.max(2000,n(l.week,LOANMAX)),day:n(l.day)}}
   d.clean=Number.isFinite(e.clean)?clamp(e.clean,0,100):85;
   for(const k of['cab','house']){const c=e[k]&&typeof e[k]==='object'?e[k]:{};d[k]={win:c.win===true,fan:n(c.fan,3),mode:Object.hasOwn(AIR_,c.mode||'')?c.mode:'off',radio:n(c.radio,STATIONS.length-1)}}
+  d.since=/^\d{4}-\d\d-\d\d$/.test(e.since)?e.since:'2026-12-20';d.mailDay=n(e.mailDay);d.mailN=n(e.mailN);
+  d.hol=Array.isArray(e.hol)?e.hol.filter(h=>h&&Object.hasOwn(HOLIDAY,h.k||'')&&Number.isInteger(h.y)).map(h=>({k:h.k,y:h.y,went:h.went===true})):[];
+  d.mail=Array.isArray(e.mail)?e.mail.filter(m=>m&&(Object.hasOwn(HOLIDAY,m.g||'')||Number.isInteger(m.l)&&!!LETTERS[m.l])).slice(0,60).map(m=>m.g?{g:m.g,y:n(m.y)}:{l:m.l}):[];
+  d.hauls=n(e.hauls);d.call=typeof e.call==='string'?e.call.slice(0,24):null;
+  const one=x=>({n:x.n.slice(0,24),from:String(x.from||''),love:n(x.love,100),did:n(x.did)}),named=x=>x&&typeof x.n==='string'&&x.n;
+  d.pets=Array.isArray(e.pets)?e.pets.filter(x=>named(x)&&Object.hasOwn(PET,x.k||'')).slice(0,6).map(x=>({k:x.k,...one(x)})):[];
+  d.kids=Array.isArray(e.kids)?e.kids.filter(x=>named(x)&&[0,1,2,3].includes(x.a)).slice(0,4).map(x=>({a:x.a,grow:x.grow===true,since:n(x.since),...one(x)})):[];
   d.gender=Object.hasOwn(GENDER,e.gender||'')?e.gender:null;
   d.lot=Object.hasOwn(CITIES,e.lot||'')?e.lot:null;d.stage=d.lot?n(e.stage,STAGES.length):0;d.bluff=e.bluff===true&&d.lot==='brag';d.win=e.win===true;d.inHouse=e.inHouse===true&&d.lot===d.home&&d.stage===STAGES.length;
   d.rec=Array.isArray(e.rec)?e.rec.filter(x=>x&&typeof x.n==='string'&&typeof x.k==='string').slice(0,60):[];
@@ -199,14 +206,14 @@ const FX={
     return()=>{clearInterval(bumps);const e=ctx.currentTime;g.gain.cancelScheduledValues(e);g.gain.setValueAtTime(1,e);g.gain.linearRampToValueAtTime(0,e+1.6);o.frequency.setValueAtTime(62,e);o.frequency.linearRampToValueAtTime(34,e+1.6);n.stop(e+1.7);o.stop(e+1.7)}},
   // inside a moving car: tires and wind with gentle gear changes, fading in and out
   cruise(at,d,hw,rolling){
-    if(!ctx||skipping)return;const t=ctx.currentTime+at,g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+1.2);g.gain.setValueAtTime(1,t+d-1.6);g.gain.linearRampToValueAtTime(0,t+d);g.connect(sfx);
+    if(!ctx||skipping)return;if(bigRig)for(let k=.3;k<d-3;k+=2.6)pulse(at+k,5,{f:330,rate:10+Math.min(k,6)*.7,g:.6,a:1.6,bus:sfx});const t=ctx.currentTime+at,g=ctx.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+1.2);g.gain.setValueAtTime(1,t+d-1.6);g.gain.linearRampToValueAtTime(0,t+d);g.connect(sfx);
     const n=ctx.createBufferSource(),f=ctx.createBiquadFilter(),ng=ctx.createGain();n.buffer=noiseBuf;n.loop=true;f.type='lowpass';f.frequency.setValueAtTime(180,t);f.frequency.linearRampToValueAtTime(hw?600:380,t+(hw?5:2.5));f.frequency.setValueAtTime(hw?600:380,t+d-2);if(!rolling)f.frequency.linearRampToValueAtTime(140,t+d);ng.gain.value=hw?.34:.2;n.connect(f);f.connect(ng);ng.connect(g);n.start(t);n.stop(t+d);
     const o=ctx.createOscillator(),l=ctx.createBiquadFilter(),og=ctx.createGain();engine(o);l.type='lowpass';l.frequency.value=230;og.gain.value=hw?.11:.12;let x=t;const F=o.frequency;F.setValueAtTime(38,x);for(const v of hw?[78,84,88]:[70,72]){F.linearRampToValueAtTime(v,x+1.25);x+=1.25;F.linearRampToValueAtTime(v*.8,x+.4);x+=.4}F.linearRampToValueAtTime(hw?76:62,x+.9);if(!rolling&&t+d-1.8>x+.9){F.setValueAtTime(hw?76:62,t+d-1.8);F.linearRampToValueAtTime(32,t+d)}o.connect(l);l.connect(og);og.connect(g);o.start(t);o.stop(t+d);
     for(let k=R(1.8,3.2);k<d-1.5;k+=R(2.2,5.5))FX.bump(at+k,R(.45,1),hw?.1:.15);
     if(hw){for(let k=4;k<d-2;k+=R(1.1,1.5)){N(at+k,.07,{k:'lowpass',f:300,g:.32,a:.012});N(at+k+.1,.07,{k:'lowpass',f:280,g:.26,a:.012})}for(let k=4.5;k<d-4;k+=R(3.5,6))vehicle(pickVehicle('road'),{at:at+k,g:1.3,bus:amb,side:1,d:R(2,3.2)})}
     else{if(!rolling)N(at+d-.7,.4,{f:2500,q:12,g:.08,a:.15});if(Math.random()<.4)FX.horn(at+d*.5,R(-.8,.8),.04)}},
   horn(at,p,g=.06,bus){T(at,.32,{k:'sawtooth',f:392,g,p,lp:1500,a:.02,bus});T(at,.32,{k:'sawtooth',f:494,g,p,lp:1500,a:.02,bus})},
-  spot(k){
+  spot(k){if(k==='fireworks'){for(let i=0;i<5;i++)rocket(i*1.5,['soft','willow','crackle','double','spin'][i]);cheer(8.5,.6);return}
     if(k==='water')for(let i=0;i<3;i++){N(i*2,3,{k:'lowpass',f:700,m:1300,f2:600,g:.4,a:1,p:R(-.5,.5)});N(i*2+.5,2.4,{f:2600,g:.09,a:.9,p:R(-.6,.6)})}
     if(k==='wind')for(let i=0;i<3;i++)N(i*1.9,3,{f:320,m:620,f2:280,q:1.6,g:.6,a:1.1,p:R(-.7,0),p2:R(0,.7)});
     if(k==='birds')for(let i=0;i<9;i++){const b=R(2200,4000),p=R(-.9,.9),t=i*.6+R(0,.4);for(let j=0;j<3;j++)T(t+j*.15,.11,{f:b,f2:b*1.25,g:.08,p,a:.02})}
@@ -362,7 +369,7 @@ function vehicle(kind,o={}){
 const pickVehicle=where=>{const r=Math.random();return where==='road'?(r<.5?'car':r<.66?'van':r<.94?'truck':'bus'):where==='town'?(r<.68?'car':r<.86?'van':r<.97?'truck':'bus'):(r<.56?'car':r<.72?'van':r<.86?'truck':'bus')};
 const traffic=(g=1,muffled=false,bus=amb)=>vehicle(pickVehicle(S&&cityOf()==='bend'?'town':'city'),{g,muffled,bus});
 // Other people's footsteps are only heard inside shops, never on the street or in a vehicle
-const INDOORS=['store','market','mall','hard','bank','garage','rest','diner','pickle','comet','agency','library','flowers'];
+const INDOORS=['family','shelter','store','market','mall','hard','bank','garage','rest','diner','pickle','comet','agency','library','flowers'];
 function stroll(g=1,hard=false,bus=amb,always=false){
   if(!always&&!INDOORS.includes(scenery()))return;
   const s=Math.random()<.5?1:-1,n=Math.floor(R(8,14)),gap=R(.46,.62),heel=hard||Math.random()<.3,near=R(.5,1);
@@ -427,11 +434,11 @@ const comfortItems=(again)=>{const c=comfort(),car=inMyCar(),it=(t,k)=>({t,f:()=
 let carOpen=false;
 // Arriving waits while someone is still in the car controls, so the menu never vanishes under them
 const doneWithControls=async()=>{while(carOpen&&!skipping)await wait(300)};
-const CARHELP='Car controls. On a keyboard, W is the windows, F is the fan, C is heat and air, and U is the radio. To leave this menu, press B, or choose Back.';
+const CARHELP='Car controls. On a keyboard, W is the windows, F is the fan, C is heat and air, U is the radio, and H honks the horn. To leave this menu, press B, or choose Back.';
 function carMenu(label){
-  if(!inMyCar()){say('You have already parked.');return}
-  const back={t:'Back',f:()=>show('Back to the drive.',[{t:label,f:skip},{t:'Car controls',f:()=>carMenu(label)}],{q:false,back:skip,scene:true})};
-  const list=()=>[...comfortItems(m=>show(m,list(),{q:false,keep:true,back:back.f,car:true,quick:back.f})),back,{t:label,f:skip}];
+  if(!inMyCar()){say('The car controls work while you are driving.');return}
+  const back={t:'Back',f:()=>show('Back to the drive.',driveList(label),{q:false,back:skip,scene:true})};
+  const list=()=>[...comfortItems(m=>show(m,list(),{q:false,keep:true,back:back.f,car:true,quick:back.f})),back,{t:'Honk the horn',f:honk},{t:label,f:skip}];
   show(CARHELP,list(),{q:false,back:back.f,car:true,quick:back.f});
 }
 function sitInCar(){
@@ -439,10 +446,11 @@ function sitInCar(){
   show(`You sit down in your ${CARS[S.car].n}. ${CARHELP}`,list(),{q:false,back:b,quick:b});
 }
 function homeMenu(){const b=()=>here(),list=()=>[...comfortItems(m=>{save();show(m,list(),{q:false,keep:true,back:b})}),{t:'Back',f:b}];show('Heat, air and windows. On a keyboard, W is the window, F is the fan, and C is heat and air.',list(),{q:false,back:b})}
+const hub_=()=>S?hub():'';
 const scenery=()=>mood||(!S?'dock':W?.job==='cashier'?'store':W?.job==='pump'?'gas':W&&GIGS[W.job]?GIGS[W.job].mood||GIGS[W.job].at:W?hub():S.place);
-const LOUD={highway:1.6,lane:1.6,rest:4.2,diner:4,pickle:5,comet:5,agency:4,flowers:4,library:4,route:2.1,park:2.4,beach:2.3,pigeon:2.3,brag:2.6,mall:3,hard:3,woods:2.6,caves:4,lot:1.8,home:1.4,street:2.1,gas:1.9,store:4.5,market:3.4,bank:2.8,garage:2.8,airport:3,station:2.8,cabin:1.3,train:1.3};
+const LOUD={boat:2.2,shelter:3.6,family:3.4,party:2.2,highway:1.6,lane:1.6,rest:4.2,diner:4,pickle:5,comet:5,agency:4,flowers:4,library:4,route:2.1,park:2.4,beach:2.3,pigeon:2.3,brag:2.6,mall:3,hard:3,woods:2.6,caves:4,lot:1.8,home:1.4,street:2.1,gas:1.9,store:4.5,market:3.4,bank:2.8,garage:2.8,airport:3,station:2.8,cabin:1.3,train:1.3};
 const setAmb=()=>{if(ctx)amb.gain.setTargetAtTime(prefs.amb/10*(!inCar?1:inMyCar()&&S.cab.win?1.15:.4)*(LOUD[scenery()]||(PLACES[scenery()]?.city?1.8:1)),ctx.currentTime,.05)};
-const ROOMS={rest:.7,diner:.7,pickle:.6,comet:.6,agency:.8,flowers:.5,library:1.2,bath:1.7,mall:1.4,hard:.8,caves:2.4,home:.5,store:.6,market:.8,bank:1.3,garage:.8,airport:1.3,station:1.5,cabin:.15,train:.15};
+const ROOMS={shelter:1,family:.6,rest:.7,diner:.7,pickle:.6,comet:.6,agency:.8,flowers:.5,library:1.2,bath:1.7,mall:1.4,hard:.8,caves:2.4,home:.5,store:.6,market:.8,bank:1.3,garage:.8,airport:1.3,station:1.5,cabin:.15,train:.15};
 function ambience(force){
   if(!ctx)return;cabin();const pl=scenery(),nt=night(),urban=!!S&&!mood&&cityOf()!=='bend',key=!S?'title':sleeping?'sleep':pl+(nt?'N':'D')+(urban?cityOf():'')+(S&&!mood?wx():'')+(inCar?'car':'');
   if(key===bedKey&&!force)return;bedKey=key;clearInterval(bedTimer);bed.forEach(n=>{try{n.stop()}catch(e){}});bed=[];
@@ -463,6 +471,8 @@ function ambience(force){
   if(pl==='train'){loopNoise(700,.1,'lowpass',.02,.11);babble(.18)}
   if(S&&!mood&&pl!=='caves'&&wx()==='rainy'){const out=!PLACES[pl]?.indoor&&pl!=='store';loopNoise(out?5200:900,out?.05:.05,out?'bandpass':'lowpass',.012,.15);if(out)loopNoise(1500,.03,'bandpass',.01,.1)}
   if(pl==='lane')loopNoise(420,.1,'lowpass',.03,.05);
+  if(pl==='boat'){loopNoise(430,.14,'lowpass',.07,.17);loopNoise(900,.04,'bandpass',.03,.23)}if(pl==='family')babble(.15);
+  if(pl==='party'){babble(.5);loopNoise(300,.05,'lowpass',.02,.1)}
   if(pl==='highway')loopNoise(700,.07,'bandpass',.03,.11);
   if(pl==='rest')babble(.45,1200);if(pl==='diner')babble(.5);if(pl==='pickle'||pl==='comet'){babble(.35);loopNoise(4200,.006,'bandpass',.002,.2)}if(pl==='agency')babble(.2);if(pl==='flowers')babble(.1);if(pl==='route')loopNoise(420,.08,'lowpass',.03,.05);if(pl==='park')loopNoise(900,.04,'bandpass',.02,.13);
   if(pl==='mall'){loopNoise(900,.015,'bandpass',.004,.07);babble(.6)}
@@ -475,8 +485,13 @@ function ambience(force){
   const near=urban&&!big&&!sea&&pl!=='caves'&&pl!=='woods';if(near&&(pl==='gas'||pl==='dock'))loopNoise(420,pl==='gas'?.08:.05,'lowpass',.02,.05);
   if(near&&pl==='gas')babble(.12*ppl);
   let tock=0;
-  bedTimer=setInterval(()=>{
+  bedTimer=setInterval(()=>{if(!S&&pl!=='dock')return;
     if(!ctx||ctx.state!=='running'||document.hidden||skipping)return;
+    if(pl==='boat'){if(on(.3)){const f=R(300,520);for(let i=0;i<3;i++)T(R(0,.7),.08,{f,f2:f*1.7,g:.05,p:R(-.7,.7),bus:amb})}if(!nt&&on(.07))FX.gull(0,R(-.8,.8),amb)}
+    if(pl==='shelter'){if(on(.13))FX.bark(0,R(-.9,.9),.3,amb);if(on(.1))meow(0,R(-.9,.9),.6,amb);if(on(.1))chirps(0,R(-.9,.9),.5,amb);if(on(.05))wheek(0,R(-.9,.9),.5,amb);if(on(.06))stroll(.6)}
+    if(pl==='family'){if(on(.1)){const p=R(-.9,.9),f=R(420,560);for(let i=0;i<5;i++)T(i*.13,.09,{k:'triangle',f:f*(1.25-i*.06),g:.05,a:.015,p,bus:amb})}if(on(.12))typing();if(on(.12))talk({g:.13});if(on(.04))phone()}
+    if(pl==='home'&&S&&everyone().length&&on(nt?.02:.06))famSound();
+    if(pl==='party'){if(on(.3))talk();if(on(.06))giggle(0,R(-.8,.8))}
     if(pl==='lane'){if(on(.2))traffic(.7);if(on(.15))(nt?cricket:bird)()}
     if(pl==='highway'){if(on(.05)&&!nt)bird();if(on(.12))vehicle(pickVehicle('road'),{g:.8,d:R(1.8,2.8)})}
     if(pl==='rest'||pl==='diner'){if(on(.22))talk();if(on(.12))stroll(.8);if(on(.3)){const p=R(-.8,.8);for(let i=0;i<Math.floor(R(1,4));i++)T(i*R(.12,.25),.12,{f:R(2600,4600),g:.05,p,bus:amb})}if(on(.05))N(0,2.5,{k:'highpass',f:4000,g:.05,a:.4,p:.7,bus:amb});if(pl==='diner'){if(on(.05))bell(0,2093,.03,.6);if(on(.1)){const f=pick([330,392,440,523]);for(let i=0;i<4;i++)T(i*.3,.28,{k:'triangle',f:f*pick([1,1.25,1.5,2]),g:.03,p:-.7,lp:1800,bus:amb})}}else if(on(.12)){const f=pick([262,294,330,392]);for(let i=0;i<3;i++)T(i*.45,.9,{f:f*pick([1,1.25,1.5]),g:.035,p:-.6,bus:amb})}}
@@ -502,6 +517,7 @@ function ambience(force){
     if(pl==='street'){if(on(.2*ppl+.04))traffic(.7);if(on(.17*ppl))stroll();if(on(.13*ppl))talk();if(on(.02))FX.horn(0,R(-.9,.9),.02,amb);if(on(nt?.35:.13))(nt?cricket:bird)()}
     if(pl==='gas'){if(on(.24))traffic(.8);if(on(.07)){const s=pick([-1,1]);FX.car(0,on(.5),s,s*.2,.55,amb)}if(on(.1))stroll();if(on(.09))talk();if(on(.06))doorFar(R(-.7,.7));if(on(.04)){bell(0,1318,.02,-.6)}if(on(nt?.25:.07))(nt?cricket:bird)()}
     if(pl==='store'){if(on(.13))traffic(.5,true);if(on(.13))stroll();if(on(.13))talk();if(on(.06))doorFar(R(.3,.8));if(on(.03))for(let i=0;i<9;i++)N(i*.13,.12,{f:R(500,1100),q:3,g:.12,p:-.7,a:.03,bus:amb})}
+    if((pl==='home'||pl===hub_())&&showNight()&&on(.3))farShow();
     if(pl==='home'){tock^=1;N(0,.03,{f:tock?2100:1700,q:5,g:.14,p:.5,bus:amb});if(!cliff&&on(S.home==='bend'?(S.win?.12:.07):.2))traffic(S.win?.75:.45,!S.win);if(!cliff&&S.win&&on(nt?.3:.14))(nt?cricket:bird)();if(!cliff&&on(.02*ppl))doorFar(-.8)}
     if(pl==='market'){if(on(.2))stroll();if(on(.13))cartRoll();if(on(.18))talk();if(on(.2))for(let i=0;i<Math.floor(R(1,5));i++)T(i*R(.7,.9),.1,{k:'square',f:1700,g:.022,p:.7,lp:3500,bus:amb});if(on(.018))pa(amb,.16);if(on(.06))N(0,.5,{k:'highpass',f:3000,g:.09,a:.08,p:R(-.6,.6),bus:amb});if(on(.03))bell(0,1318,.02,-.7)}
     if(pl==='bank'){if(on(.2))typing();if(on(.14))stroll(.9,true);if(on(.12))talk({g:.13});if(on(.02))phone();if(on(.05)){N(0,.1,{k:'lowpass',f:600,g:.6,p:.4,bus:amb});N(.4,.3,{k:'highpass',f:2800,g:.05,a:.08,p:.4,bus:amb})}if(on(.07))traffic(.3,true)}
@@ -568,7 +584,7 @@ function show(msg,list,o={}){
 let waiters=[],sleeping=false;
 const wait=ms=>skipping?Promise.resolve():new Promise(r=>{const w={r,id:setTimeout(()=>{waiters=waiters.filter(x=>x!==w);r()},ms)};waiters.push(w)});
 function skip(){if(skipping)return;skipping=true;if(ctx)newBus();waiters.splice(0).forEach(w=>{clearTimeout(w.id);w.r()})}
-async function scene(msg,label,fn,car){show(msg,[{t:label,f:skip},...(car?[{t:'Car controls',f:()=>carMenu(label)}]:[])],{q:false,back:skip,scene:true});await fn();skipping=false}
+async function scene(msg,label,fn,car){show(msg,[{t:label,f:skip},...(car?driveList(label).slice(1):[])],{q:false,back:skip,scene:true});await fn();skipping=false}
 const scene_=()=>waiters.length>0||!!W||inCar;
 const tell=t=>{if(!skipping)say(t)};
 
@@ -578,7 +594,7 @@ const PLACES={
     look:()=>bluffHome()?`Your house on the bluff. ${S.win?'The window is open, and the sound of the ocean fills the room.':'The ocean murmurs beyond the glass, and the kitchen clock is ticking.'}`:(S.home==='bend'?`Your ${homeWord()}. `:`Your ${homeWord()} in ${CITIES[S.home].n}. `)+(night()?'The street is quiet outside and the kitchen clock is ticking.':'Daylight in the window and a clock ticking in the kitchen.'),
     menu:()=>[{t:hour()>=18||hour()<6||S.energy<40?'Go to bed':'Take a nap',f:()=>bed_()},{t:'Cook at the stove',f:cook},{t:'Open the fridge',f:()=>storage('fridge')},{t:'Open the pantry',f:()=>storage('pantry')},{t:'Go to the bathroom to wash up',f:bathroom},{t:'Change your clothes',f:closet},{t:'Heat, air and windows',f:homeMenu},...(S.things.length?[{t:'Use something in your home',f:useThings}]:[]),...(S.rent?[{t:'Pay the rent, '+cents(S.rent),f:rent}]:[])]},
   street:{name:'Main Street',floor:'pavement',where:'Main Street',far:0,
-    look:()=>night()?'Main Street. The shop lights are low and crickets are out.':'Main Street. A few cars roll by. Everything in town is close to here.',menu:()=>carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')},{t:'Travel out of town',f:travelMenu}]:[]},
+    look:()=>night()?'Main Street. The shop lights are low and crickets are out.':'Main Street. A few cars roll by. Everything in town is close to here.',menu:()=>[...(carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')}]:[]),{t:'Drive a truck to another city',f:truckMenu},waterItem(),...(carHere()?[{t:'Travel out of town',f:travelMenu}]:[])]},
   gas:{get name(){return local().gas},floor:'pavement',where:'the gas station',far:10,
     look:()=>`${local().gas}, the gas station. Open all day and all night. The manager needs a cashier and a pump attendant.`,
     menu:()=>[{t:'Work a shift as cashier',f:()=>startShift('cashier')},{t:'Work a shift as pump attendant',f:()=>startShift('pump')},{t:'Buy a snack',f:()=>shop(['coffee','sandwich','apple','donut','chips','cookies','water','soda'],'The snack counter.')},{t:'Use the cash machine',f:atm}]},
@@ -587,7 +603,7 @@ const PLACES={
     menu:()=>[...cartItems(),{t:'Shop for groceries',f:()=>groceries()},{t:S.fish.length?'Sell your fish':'Ask about selling fish',f:sellFish},{t:S.ice?`Sell your ice, ${cents(S.ice*200)}`:'Ask about selling ice',f:sellIce}]},
   dock:{get name(){return local().dock},floor:'wood',get where(){return local().water},far:15,
     look:()=>`${cap(local().water)}. ${night()?local().night:local().day}`,
-    menu:()=>[{t:'Cast your line',f:fish}]},
+    menu:()=>[{t:'Cast your line',f:fish},boatItem()]},
   garage:{get name(){return local().garage},indoor:true,floor:'pavement',where:'the cab and auto shop',far:5,
     look:()=>`${local().garage}. Wrenches clank in the back, a taxi radio crackles, and there are used cars on the lot. You can drive their taxi without owning a car.`,
     menu:()=>[{t:'Drive a taxi shift',f:()=>startShift('taxi')},{t:S.car?'Trade in your car':'Buy a car',f:garage}]},
@@ -596,7 +612,7 @@ const PLACES={
     menu:()=>[{t:'Deposit money',f:()=>money('in')},{t:'Withdraw money',f:()=>money('out')},{t:S.auto?'Rent autopay is on. Change it':'Set up rent autopay',f:autoMenu},{t:S.loan.owe?`Your home loan, ${cents(S.loan.owe)} to go`:'Ask about a home loan',f:()=>loanMenu()}]}
   ,beach:{name:'MacKerricher State Park',floor:'sand',where:'MacKerricher State Park',far:25,
     look:()=>`MacKerricher State Park, just north of town. ${night()?'Waves roll onto the dark beach':'Waves roll onto the beach while gulls call overhead'}. A giant whale skeleton stands near the entrance.`,
-    menu:()=>[{t:'Touch the whale skeleton',f:whale},{t:'Walk along the beach',f:beachWalk},{t:'Listen for whales at the point',f:whaleListen},recordHere('The beach at MacKerricher State Park','surf')]},
+    menu:()=>[{t:'Touch the whale skeleton',f:whale},{t:'Walk along the beach',f:beachWalk},{t:'Cast your line into the surf',f:fish},{t:'Listen for whales at the point',f:whaleListen},recordHere('The beach at MacKerricher State Park','surf')]},
   pigeon:{name:'Pigeon Point',floor:'gravel',where:'Pigeon Point lighthouse',far:60,
     look:()=>`Pigeon Point. A tall white lighthouse stands on the cliff, with waves crashing on the rocks below. ${night()?'The windows of the hostel glow beside it.':'The hostel is right beside it, in the old lighthouse keepers\' quarters.'}`,
     menu:()=>[{t:'Tour the lighthouse',f:lighthouse},{t:'Spend the night in the hostel, $35',f:hostel},{t:'Hear the story of the point',f:()=>say('In 1853, a sailing ship called the Carrier Pigeon was lost on the rocks here in the fog. People named the point after the ship, and later built this lighthouse to keep other ships safe.')},recordHere('Pigeon Point lighthouse','light')]}
@@ -614,6 +630,12 @@ const PLACES={
     menu:()=>[{t:'Gather ice',f:chipIce},{t:'Take the guided tour, $15',f:caveTour},{t:'Hear the story of the caves',f:()=>say('Long ago, lava flowed through here and left a hollow tube. Cold air got trapped inside and froze the water into a floor of ice. In the 1880s, the town of Shoshone got its ice from this cave, so people could have cold drinks in the middle of the desert.')}]},
   lot:{name:'Your building lot',floor:'gravel',where:'your building lot',far:10,look:()=>lotLook(),
     menu:()=>S.stage>=STAGES.length?(S.inHouse?[]:[{t:`Move into your house, movers cost ${short(MOVE)}`,f:moveIn}]):[{t:'Build '+STAGES[S.stage].n,f:build}]}
+  ,family:{get name(){return `${brand()} Family Adoption Center`},indoor:true,floor:'wood',where:'the family adoption center',far:10,open:[8,19],
+    look:()=>`The ${brand()} Family Adoption Center. Crayon drawings cover the walls, and somebody is laughing in the playroom.`,
+    menu:()=>[{t:'Talk with the caseworker about adopting',f:familyAgency}]},
+  shelter:{get name(){return `${brand()} Animal Shelter`},indoor:true,floor:'pavement',where:'the animal shelter',far:10,open:[8,20],
+    look:()=>`The ${brand()} Animal Shelter. Tails thump, somebody meows for attention, and it smells like clean straw.`,
+    menu:()=>[{t:'Meet the animals',f:shelterMenu}]}
   ,rest:{get name(){return `The ${brand()} Grill`},indoor:true,floor:'wood',get where(){return `the ${brand()} Grill`},far:10,open:[11,22],
     look:()=>`The ${brand()} Grill. Soft voices, clinking silverware, and something wonderful cooking in the kitchen.`,
     menu:()=>[{t:'Sit down and eat',f:()=>dineIn('rest','A server hands you a menu.')},{t:'Work a shift as a server',f:()=>startShift('server')}]},
@@ -633,17 +655,18 @@ const PLACES={
 function here(msg){
   mood=null;muffle(false);
   if(S.place!=='market'&&cartKeys().length){cart={};S.news.push('You left your cart behind at the market, so you were not charged for it.')}
-  const p=PLACES[S.place],away=unpack_();msg=[msg||p.look()+(!p.indoor&&S.place!=='caves'&&wx()==='rainy'?' It is raining.':'')+away,...S.news].join(' ');S.news=[];save();ambience();
-  const own=p.menu(),walk=p.city?[]:[{t:carHere()?'Drive somewhere':'Walk somewhere',f:walkMenu}];
+  bigRig=false;famDay();checkHolidays();checkMail();const p=PLACES[S.place],away=unpack_();msg=[msg||p.look()+(S.place==='home'?famLook():'')+(!p.indoor&&S.place!=='caves'&&wx()==='rainy'?' It is raining.':'')+away,...S.news].join(' ');S.news=[];save();ambience();
+  const own=p.menu();if(S.place===hub()){own.unshift(...holidayMenu(false));own.push(...holidayMenu(true))}if(S.place==='home'){own.splice(S.mail.length?1:own.length,0,mailItem());if(everyone().length)own.splice(1,0,{t:`Spend time with ${S.kids.length?'your family':S.pets.length>1?'your pets':S.pets[0].n}`,f:()=>family_()})}
+  const walk=p.city?[]:[{t:carHere()?'Drive somewhere':'Walk somewhere',f:walkMenu}];
   show(msg,[...own,...walk,...(S.place==='street'?leaseItem():[]),{t:'Eat or drink',f:eatMenu},{t:'Use your phone',f:phone_},{t:'Check yourself and your pack',f:pack},{t:'Settings, saving and help',f:options}],{free:true});
 }
 const minutes=k=>{const d=Math.abs(PLACES[k].far-PLACES[S.place].far),f=FAR[k]||FAR[S.place];return f?f.min:carHere()?Math.max(2,Math.round(d/3)):Math.max(5,d)};
 const go_=k=>{const m=minutes(k);return carHere()?drive(k,m):FAR[k]||FAR[S.place]?tour(k,m):walk(k,m)};
-const SHOPS=['agency','gas','market','bank','mall','hard','garage'],EATS=['diner','rest','pickle','comet'];
+const SHOPS=['agency','family','shelter','gas','market','bank','mall','hard','garage'],EATS=['diner','rest','pickle','comet'];
 function walkMenu(){
   const b=()=>here(),row=k=>({t:`${cap(PLACES[k].where)}, ${hrs(minutes(k))}${FAR[k]&&!carHere()?`, tour bus ${short(FAR[k].c)} round trip`:''}`,f:()=>go_(k)}),near=a=>a.filter(k=>k!==S.place).map(row);
   const sub=(title,a)=>()=>show(title,[...near(a),{t:'Back',f:walkMenu}],{q:false,back:walkMenu});
-  show('Where to?',[...near([...(S.home===cityOf()?['home']:[]),hub()]),{t:'Shops and businesses',f:sub('Which one?',SHOPS)},{t:'Places to eat',f:sub('Where would you like to eat?',EATS)},{t:'Outdoors',f:sub('Where outdoors?',['dock','woods',...(cityOf()==='twin'?['caves']:cityOf()==='brag'?['beach','pigeon']:[]),...(S.lot===cityOf()?['lot']:[])])},
+  show('Where to?',[...(S.place==='home'&&S.mail.length?[{t:`Check the mailbox on your way out, ${mailText()}`,f:openMailbox}]:[]),...near([...(S.home===cityOf()?['home']:[]),hub()]),{t:'Shops and businesses',f:sub('Which one?',SHOPS)},{t:'Places to eat',f:sub('Where would you like to eat?',EATS)},{t:'Fishing, boats and the outdoors',f:sub('Where outdoors?',['dock','woods',...(cityOf()==='twin'?['caves']:cityOf()==='brag'?['beach','pigeon']:[]),...(S.lot===cityOf()?['lot']:[])])},
     ...(S.home===cityOf()?[]:[{t:`Home to your ${homeWord()} in ${CITIES[S.home].n}`,f:goHome}]),{t:cityOf()==='bend'?'Out of town':'Travel to another city',f:travelMenu},...(carHere()?[{t:'Sit in your car and set the windows, air and radio',f:sitInCar}]:[]),{t:'Stay here',f:b}],{q:false,back:b});
 }
 async function tour(k,min){
@@ -821,8 +844,9 @@ for(const k in CITIES)if(k!=='bend'){const c=CITIES[k];PLACES[k]={name:full(k),f
   look:()=>`${full(k)}. ${c.look}`,
   menu:()=>S.home===k?[...work(),{t:'Go home to your '+homeWord(),f:()=>go_('home')},...town()]:[...work(),{t:`Go home to ${CITIES[S.home].n}`,f:goHome},...town(),
     {t:'Sleep at a motel, $30',f:motel},carHere()?{t:'Sleep in your car, free',f:()=>bed_('car')}:{t:'Sleep on a bench at the station, free',f:()=>bed_('bench')},...leaseItem()]}}
-const work=()=>[...(carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')}]:[]),{t:'Drive a taxi shift',f:()=>startShift('taxi')}];
-const town=()=>[{t:carHere()?'Drive around town':'Walk around town',f:walkMenu},{t:'See the sights',f:sights},{t:'Travel to another city',f:travelMenu}];
+const work=()=>[...(carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')}]:[]),{t:'Drive a taxi shift',f:()=>startShift('taxi')},{t:'Drive a truck to another city',f:truckMenu}];
+const waterItem=()=>({t:`Go fishing or take a boat trip at ${local().water}`,f:()=>go_('dock')});
+const town=()=>[waterItem(),{t:carHere()?'Drive around town':'Walk around town',f:walkMenu},{t:'See the sights',f:sights},{t:'Travel to another city',f:travelMenu}];
 // ---------- where you live, and getting back there ----------
 const MOVE=5000;
 const leaseItem=()=>{const k=cityOf();return S.home===k?[]:[{t:`Move here. Apartments are ${cents(CITIES[k].rent).replace('.00','')} a week`,f:lease}]};
@@ -1203,13 +1227,347 @@ function mallShop(keys,cat,title,owned,buyIt){
   show(`${title} ${purse()}`,list(),{q:false,back:b});
 }
 const clothing=()=>mallShop(Object.keys(WEAR),WEAR,'The clothing store. Soft music plays and hangers slide along the racks. Anything you buy, you put on right away.',k=>S.clothes.includes(k),k=>{S.clothes.push(k);S.wear[WEAR[k].s]=k;return`You are now wearing ${aThing(k)}.`});
-const homeStore=()=>mallShop(Object.keys(THINGS),THINGS,'The home store. Everything here can be used once it is in your home.',k=>S.things.includes(k),k=>{S.things.push(k);return`Your new ${THINGS[k].n} will be waiting at home.`});
+const homeStore=()=>mallShop(Object.keys(THINGS).filter(k=>!THINGS[k].gift),THINGS,'The home store. Everything here can be used once it is in your home.',k=>S.things.includes(k),k=>{S.things.push(k);return`Your new ${THINGS[k].n} will be waiting at home.`});
 function closet(){
   const b=()=>here(),text=()=>worn().length?`You are wearing ${listing(worn().map(aThing))}.${styled()?' You look sharp, and people tip a little more.':''}`:'You are wearing your plain everyday clothes.';
   const list=()=>[...S.clothes.map(k=>{const on=S.wear[WEAR[k].s]===k;return{t:`${on?'Take off':'Put on'} the ${WEAR[k].n}`,f:()=>{S.wear[WEAR[k].s]=on?null:k;FX.paper();save();if(!on&&WEAR[k].s==='shoes')for(let i=0;i<4;i++)FX.step(.6+i*.45,'wood',i%2);show(text(),list(),{q:false,keep:true,back:b})}}}),{t:'Back',f:b}];
   show(`${text()} ${S.clothes.length?'':'The mall sells clothes.'}`,list(),{q:false,back:b});
 }
 function useThings(){const b=()=>here();show('What would you like to use?',[...S.things.map(k=>({t:THINGS[k].t,f:()=>{THINGS[k].f();if(THINGS[k].d)say(THINGS[k].d)}})),{t:'Stop the sound',f:()=>{if(ctx)newBus();say('Quiet again.')}},{t:'Back',f:()=>{if(ctx)newBus();b()}}],{q:false,back:()=>{if(ctx)newBus();b()}})}
+
+// ---------- holidays follow the real calendar, and anything missed waits for the player ----------
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const nth=(y,m,w,n)=>{const d=new Date(y,m,1);d.setDate(1+(w-d.getDay()+7)%7+(n-1)*7);return d}; // the nth weekday of a month
+const easter=y=>{const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-(b>>2)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,l=(32+2*(b%4)+2*(c>>2)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),q=h+l-7*m+114;return new Date(y,Math.floor(q/31)-1,q%31+1)};
+const note_=s=>{const m=/^([A-G])(#?)(\d)$/.exec(s);return 440*2**(({C:-9,D:-7,E:-5,F:-4,G:-2,A:0,B:2}[m[1]]+(m[2]?1:0)+(m[3]-4)*12)/12)};
+// Old tunes that belong to everyone, written as a note and its beats
+const SONG={
+ auld:'C4 1 F4 1.5 E4 .5 F4 1 A4 1 G4 1.5 F4 .5 G4 1 A4 1 F4 1.5 F4 .5 A4 1 C5 1 D5 3 D5 1 C5 1.5 A4 .5 A4 1 F4 1 G4 1.5 F4 .5 G4 1 A4 1 F4 1.5 D4 .5 D4 1 C4 1 F4 3',
+ jingle:'E4 1 E4 1 E4 2 E4 1 E4 1 E4 2 E4 1 G4 1 C4 1.5 D4 .5 E4 4 F4 1 F4 1 F4 1.5 F4 .5 F4 1 E4 1 E4 1 E4 .5 E4 .5 E4 1 D4 1 D4 1 E4 1 D4 2 G4 2 E4 1 E4 1 E4 2 E4 1 E4 1 E4 2 E4 1 G4 1 C4 1.5 D4 .5 E4 4 F4 1 F4 1 F4 1.5 F4 .5 F4 1 E4 1 E4 1 E4 .5 E4 .5 G4 1 G4 1 F4 1 D4 1 C4 4',
+ silent:'G4 1.5 A4 .5 G4 1 E4 3 G4 1.5 A4 .5 G4 1 E4 3 D5 2 D5 1 B4 3 C5 2 C5 1 G4 3',
+ taps:'G4 1.5 G4 .5 C5 4 G4 1.5 C5 .5 E5 4 G4 .7 C5 .7 E5 1.6 G4 .7 C5 .7 E5 1.6 G4 .7 C5 .7 E5 4 C5 1.5 E5 .5 G5 4 E5 2 C5 2 G4 4 G4 1.5 G4 .5 C5 6',
+ yankee:'C5 .5 C5 .5 D5 .5 E5 .5 C5 .5 E5 .5 D5 .5 G4 .5 C5 .5 C5 .5 D5 .5 E5 .5 C5 1 B4 1 C5 .5 C5 .5 D5 .5 E5 .5 F5 .5 E5 .5 D5 .5 C5 .5 B4 .5 G4 .5 A4 .5 B4 .5 C5 1 C5 1',
+ jig:'B4 .5 G4 .5 G4 .5 D4 .5 G4 .5 G4 .5 B4 .5 G4 .5 B4 .5 D5 .5 C5 .5 B4 .5 C5 .5 A4 .5 A4 .5 E4 .5 A4 .5 A4 .5 C5 .5 A4 .5 C5 .5 E5 .5 D5 .5 C5 .5 B4 .5 G4 .5 G4 .5 D4 .5 G4 .5 G4 .5 B4 .5 G4 .5 B4 .5 D5 .5 C5 .5 B4 .5 C5 .5 B4 .5 C5 .5 A4 .5 D5 .5 C5 .5 B4 .5 G4 .5 G4 .5 G4 1',
+ saints:'C4 1 E4 1 F4 1 G4 5 C4 1 E4 1 F4 1 G4 5 C4 1 E4 1 F4 1 G4 2 E4 2 C4 2 E4 2 D4 4 E4 1 E4 1 D4 1 C4 3 C4 1 E4 2 G4 1 G4 1 F4 4 E4 1 F4 1 G4 2 E4 2 C4 2 D4 2 C4 4',
+ america:'G4 1 G4 1.5 E4 .5 E4 1 G4 1 G4 1.5 D4 .5 D4 1 E4 1 F4 1 G4 1 A4 1 B4 1 G4 3',
+ grace:'C4 1 F4 2 A4 .5 F4 .5 A4 2 G4 1 F4 2 D4 1 C4 2 C4 1 F4 2 A4 .5 F4 .5 A4 2 G4 1 C5 5',
+ canon:'F#5 2 E5 2 D5 2 C#5 2 B4 2 A4 2 B4 2 C#5 2',
+ waltz:'E5 1 E5 1 G5 3 E5 1 E5 1 G5 3 E5 1 G5 1 C6 2 B5 1 A5 2 A5 1 G5 2'};
+const VOICE={box:(t,f,d)=>{T(t,Math.max(.8,d*1.6),{f:f*2,g:.09});T(t,.3,{f:f*5.4,g:.015})},
+ brass:(t,f,d)=>{T(t,d*1.05,{k:'sawtooth',f:f/2,g:.1,lp:1300,a:.04,p:-.25});T(t,d*1.05,{k:'sawtooth',f,g:.07,lp:1900,a:.03,p:.25})},
+ bugle:(t,f,d)=>T(t,d*1.25,{k:'sawtooth',f,g:.11,lp:1500,a:.07}),
+ fiddle:(t,f,d)=>{T(t,d*1.2,{k:'sawtooth',f,g:.07,lp:3000,a:.025,p:.1});T(t,.05,{f:f/4,g:.1,p:-.3})},
+ strings:(t,f,d)=>{for(const[x,p]of[[.5,-.4],[.749,.3],[1,.1]])T(t,d*1.5,{k:'sawtooth',f:f*x*.5,g:.05,lp:1500,a:.25,p})},
+ choir:(t,f,d)=>{for(const[x,p,g]of[[1,0,.07],[.503,-.5,.08],[.998,.5,.05],[1.255,-.2,.02]])T(t,d*1.3,{k:'sawtooth',f:f*x,g,lp:780,a:.13,p})}};
+// Plays a tune and says how many seconds it lasts
+function song(k,voice,beat,at=0){const a=SONG[k].split(' ');let t=at;for(let i=0;i<a.length;i+=2){const d=a[i+1]*beat;VOICE[voice](t,note_(a[i]),d);t+=d}return t}
+const drums=(at,n,beat)=>{for(let i=0;i<n;i++){T(at+i*beat,.16,{f:95,f2:50,g:i%2?.14:.28,p:-.1});N(at+i*beat+beat/2,.07,{k:'highpass',f:2400,g:.09,p:.2});if(i%4===3)for(let j=1;j<4;j++)N(at+i*beat+beat*j/4,.05,{k:'highpass',f:2400,g:.07,p:.2})}};
+const cheer=(at=0,g=1)=>{N(at,3.2,{f:900,m:1500,f2:800,q:.6,g:.22*g,a:.7});for(let i=0;i<7;i++){const f=R(260,620);T(at+R(.1,1.3),R(.5,1.1),{k:'sawtooth',f,f2:f*R(1.1,1.5),g:.022*g,lp:1700,a:.15,p:R(-.9,.9)})}for(let i=0;i<26;i++)N(at+R(.2,3),.03,{f:R(1200,2200),q:2,g:.16*g,p:R(-.9,.9)})};
+const giggle=(at=0,p=0)=>{const f=R(420,560);for(let i=0;i<5;i++)T(at+i*.13,.09,{k:'triangle',f:f*(1.25-i*.06),f2:f*(1-i*.05),g:.07,a:.015,p})};
+const boom=(at,p=0,g=1,bus)=>{N(at,1.5,{k:'lowpass',f:260,f2:60,g:1.5*g,p,bus});T(at,.7,{f:82,f2:34,g:.5*g,p,bus});N(at,.05,{f:900,q:.6,g:.5*g,p,bus});N(at+.42,1.5,{k:'lowpass',f:150,f2:50,g:.55*g,p:-p,a:.08,bus})};
+// One rocket: it whistles up, bursts, and its sparks fall
+function rocket(at,kind,p=R(-.8,.8),g=1){
+  const up=R(.95,1.3);T(at,up,{f:R(420,560),f2:R(1500,2100),g:.035*g,a:.15,p});N(at,up,{k:'highpass',f:2600,g:.05*g,a:.2,p});const b=at+up+.08;boom(b,p,g);
+  if(kind==='willow')N(b+.15,4.2,{k:'highpass',f:5200,f2:2600,g:.11*g,a:.5,p,p2:p*.6});
+  if(kind==='crackle')for(let i=0;i<30;i++)N(b+.5+R(0,1.9),.02,{k:'highpass',f:R(2500,5500),g:R(.15,.5)*g,a:.001,p:clamp(p+R(-.3,.3),-1,1)});
+  if(kind==='spin')for(let i=0;i<5;i++){const f=R(1500,2300);T(b+.3+R(0,.5),1.1,{f,f2:f*R(.5,1.5),g:.022*g,a:.05,p:clamp(p+R(-.5,.5),-1,1)})}
+  if(kind==='double'){boom(b+.5,-p,.7*g);boom(b+.85,p,.55*g)}
+  if(kind==='soft')N(b+.1,2,{k:'highpass',f:4200,g:.07*g,a:.3,p});return b}
+const BURSTS=[['willow','A huge gold one opens like a willow tree, and its sparks drift down over the rooftops.'],['soft','A perfect round ball of bright red, like a giant flower blooming.'],['crackle','Silver this time! It bursts apart into hundreds of crackling sparks.'],['spin','Little blue ones spin off in every direction, whistling as they go.'],['double','Green, then purple, then white, one inside the other.'],
+ ['soft','That one made the shape of a heart! It glows pink and slowly fades away.'],['willow','Long white streamers fall like a waterfall, almost to the ground.'],['crackle','An orange burst fills the whole sky, and then it pops and sizzles like a campfire.'],['double','Two at once! Blue on the left and gold on the right.'],['spin','Tiny stars twirl around like a swarm of fireflies.'],['soft','A bright purple ring opens wide, with one gold star right in the middle.']];
+async function fireworks(n){
+  const a=[...BURSTS].sort(()=>Math.random()-.5).slice(0,n);
+  for(const[k,line]of a){const b=rocket(0,k);await wait(b*1000+350);tell(line);if(Math.random()<.5)cheer(.8,.35);await wait(5600);if(Math.random()<.5){rocket(0,'soft',undefined,.45);await wait(1500)}}
+  tell('Here comes the grand finale!');await wait(1800);
+  for(let i=0;i<13;i++){rocket(0,pick(['soft','double','willow','soft','crackle']),R(-.9,.9),i>10?1:.7);await wait(i<9?R(330,620):180)}
+  await wait(2600);cheer();tell('The whole sky lights up in every color at once. Then the last sparks fade, the smoke drifts away, and everyone cheers.');await wait(5500);
+}
+const say_=async(line,s)=>{tell(line);await wait(s*1000)};
+const H=3600;
+// at: the hours it runs in the game. days: how long it stays open for everyone. gifts: tried in order, until one is new
+const HOLIDAY={
+ newyear:{n:"New Year's Eve",when:y=>new Date(y,11,31),days:4,at:[23,24],hi:'Happy New Year!',go:"Go to the New Year's Eve fireworks",start:'You bundle up and join the crowd downtown. It is almost midnight.',show:1,mood:'party',
+  async run(){cheer(1,.4);await wait(3500);await say_('Somebody hands you a paper hat and a cup of hot cocoa. Everyone is looking up at the big clock.',6);
+   tell('The crowd counts down together. Ten, nine, eight, seven, six, five, four, three, two, one!');for(let i=0;i<10;i++){T(0,.12,{f:1200,g:.08});for(let j=0;j<5;j++)talk({bus:sfx,g:.16,n:1+(i===3?1:0),p:R(-.9,.9),at:R(0,.08)});await wait(900)}
+   for(let i=0;i<12;i++)bell(i*.55,i%2?523:659,.07,0);cheer();tell('Happy New Year!');await wait(2500);await fireworks(7);tell('All around you, people hum an old song and wish each other well.');await wait(song('auld','choir',.52)*1000+600)},
+  end:'Happy New Year! Here is to good friends and good days ahead.',gifts:['horn'],food:{ginger:2},card:'Your neighbors: Happy New Year! May your days be warm and your fridge be full.'},
+ mlk:{n:'Martin Luther King Jr. Day',when:y=>nth(y,0,1,3),days:2,at:[9,17],hi:'Martin Luther King Jr. Day is here.',go:'Join the Martin Luther King Jr. Day walk',start:'Neighbors of every age gather downtown to walk together.',mood:'party',
+  async run(){for(let i=0;i<5;i++)bell(i*1.5,392,.12,0);await wait(7500);tell('You walk side by side down the middle of the street. People talk about fairness, and about looking out for each other.');for(let i=0;i<12;i++){FX.step(0,'pavement',i%2);await wait(520)}await say_('On the steps, a choir begins to sing Amazing Grace.',2.5);await wait(song('grace','choir',.72)*1000);cheer(0,.5);await wait(3500)},
+  end:'You head back with a warm feeling, and a promise to do something kind this week.',card:'The library: Thank you for walking with us and remembering Dr. King.'},
+ valentine:{n:"Valentine's Day",when:y=>new Date(y,1,14),days:2,at:[16,21],hi:"Happy Valentine's Day!",go:"Go to the Valentine's Day concert",start:'Paper hearts hang from every lamp post downtown, and a string quartet is tuning up.',mood:'party',
+  async run(){await wait(2000);tell('The music starts, slow and sweet. Friends, families and sweethearts all find a seat.');await wait(song('canon','strings',.85)*1000);FX.paper();await say_('Someone walks by handing out roses. Yours is red and smells wonderful.',5);await wait(song('canon','strings',.75)*1000);cheer(0,.6);await wait(3300)},
+  end:'You carry your rose home. It was a lovely evening.',gifts:['musicbox'],food:{chocs:1},card:"Your neighbors: Happy Valentine's Day to a wonderful friend!"},
+ presidents:{n:"Presidents' Day",when:y=>nth(y,1,1,3),days:2,at:[10,17],hi:"Presidents' Day is here.",go:"Hear the Presidents' Day band",start:'The town band sets up downtown, all shiny brass and big drums.',mood:'party',
+  async run(){await wait(1500);tell('The band strikes up a marching tune, and your foot starts tapping.');drums(0,16,.45);const d=song('yankee','brass',.45);await wait(d*1000);drums(0,16,.4);await wait(song('yankee','brass',.4)*1000);cheer();await wait(3500)},
+  end:'The band takes a bow. That tune will be stuck in your head all day.',card:'The town band: Thank you for coming to hear us play!'},
+ patrick:{n:"Saint Patrick's Day",when:y=>new Date(y,2,17),days:2,at:[15,21],hi:"Happy Saint Patrick's Day!",go:"Go to the Saint Patrick's Day dance",start:'Everyone downtown is wearing green, and a fiddler hops up on a bench.',mood:'party',
+  async run(){for(let r=0;r<3;r++){const d=song('jig','fiddle',r<2?.36:.31),n=Math.round(d/.36);for(let i=0;i<n;i++)N(i*.36,.03,{f:i%2?900:600,q:2,g:.35,p:R(-.5,.5)});tell(['The fiddler plays a lively jig, and the crowd claps along.','You link arms with a neighbor and spin around and around.','Faster now! Everybody is laughing and out of breath.'][r]);await wait(d*1000)}cheer();await wait(3500)},
+  end:'You flop down on a bench, happy and dizzy.',food:{sodabread:1},card:"Your neighbors: May luck follow you wherever you go. Happy Saint Patrick's Day!"},
+ easter:{n:'Easter',when:easter,days:3,at:[9,16],hi:'Happy Easter!',go:'Join the Easter egg hunt',start:'The park downtown is full of baskets and hidden eggs.',mood:'park',
+  async run(){giggle(.5,-.5);giggle(1.4,.6);await wait(2500);const spots=['You reach into the soft grass beside a tree. There is a smooth little egg!','Something rattles behind the flower pots. You found another one, full of jelly beans.','A small voice whispers, look under the bench! And sure enough, there it is.','The last one is tucked in the mailbox. Who put it there?'];for(const s of spots){for(let i=0;i<5;i++){FX.step(0,'gravel',i%2);await wait(430)}for(let i=0;i<5;i++)T(i*.07,.05,{f:R(1900,2900),g:.08});giggle(.7,R(-.8,.8));await say_(s,5.2)}cheer(0,.4);await wait(3000)},
+  end:'Your basket is full, and you share some with the little ones.',food:{cegg:6},card:'Your neighbors: Happy Easter! Spring is on its way.'},
+ memorial:{n:'Memorial Day',when:y=>nth(y,4,1,-1),days:2,at:[9,17],hi:'Memorial Day is here.',go:'Attend the Memorial Day service',start:'People stand quietly together downtown, holding small flags and flowers.',mood:'park',
+  async run(){await wait(2500);bell(0,262,.12,0);await wait(3000);await say_('The names of those who never came home are read aloud, one by one.',6);bell(0,262,.12,0);await wait(3000);tell('Then a single bugle plays.');await wait(1800);await wait(song('taps','bugle',.62)*1000);await say_('Nobody speaks for a moment. A bird sings somewhere close by.',5)},
+  end:'You lay a flower down and walk away quietly.',card:'The veterans hall: Thank you for taking a moment to remember.'},
+ juneteenth:{n:'Juneteenth',when:y=>new Date(y,5,19),days:2,at:[11,20],hi:'Happy Juneteenth!',go:'Go to the Juneteenth celebration',start:'Downtown is full of music, dancing and good food, all to celebrate freedom.',mood:'party',eat:1,
+  async run(){FX.sizzle(0,7);await say_('The smell of barbecue floats by, and someone hands you a cold red strawberry soda.',5);FX.sip();await wait(1800);tell('A brass band comes dancing down the street, and everybody follows along.');drums(0,46,.5);await wait(song('saints','brass',.46)*1000);cheer();await wait(3600)},
+  end:'Your plate is empty, your feet are tired, and your heart is full.',card:'Your neighbors: Happy Juneteenth! Come hungry next year, too.'},
+ july4:{n:'the Fourth of July',when:y=>new Date(y,6,4),days:3,at:[21,23],hi:'Happy Fourth of July!',go:'Go to the Fourth of July fireworks',start:'You spread out a blanket downtown. The sky is dark and the grass is still warm.',show:1,mood:'party',
+  async run(){await wait(1500);tell('The band plays while little kids run around with sparklers.');N(0,7,{k:'highpass',f:5200,g:.06,a:.5,p:.5});giggle(1,.5);giggle(3,-.5);drums(0,16,.44);await wait(song('yankee','brass',.44)*1000);cheer(0,.5);await wait(3000);await fireworks(9)},
+  end:'You shake out your blanket and head back, with your ears still ringing a little.',gifts:['sparkler'],food:{lemonade:2},card:'Your neighbors: Happy Fourth of July!'},
+ labor:{n:'Labor Day',when:y=>nth(y,8,1,1),days:2,at:[11,18],hi:'Happy Labor Day!',go:'Go to the Labor Day picnic',start:'Everybody gets the day off, and the whole town is having a picnic.',mood:'park',eat:1,
+  async run(){FX.sizzle(0,8);await say_('Burgers sizzle on the grill, and someone saves you a spot at the table.',5);FX.crunch();await wait(2200);giggle(0,-.6);await say_('Kids race by in a three-legged race. Nobody makes it to the finish line standing up!',6);cheer(0,.6);FX.sip(1);await wait(4000)},
+  end:'You lean back, full and lazy. You earned it.',card:'Your neighbors: Happy Labor Day! Thanks for all your hard work.'},
+ fall:{n:'the Fall Festival',when:y=>nth(y,9,1,2),days:3,at:[11,19],hi:'The Fall Festival is here!',go:'Go to the Fall Festival',start:'The air is crisp, and downtown smells like cinnamon and apple cider.',mood:'park',
+  async run(){for(let i=0;i<8;i++){N(0,.28,{k:'highpass',f:2400,g:.22,a:.03,p:i%2?.15:-.15});await wait(480)}await say_('Dry leaves crunch under your feet as you climb onto a hay wagon.',4);for(let i=0;i<14;i++){N(i*.3,.05,{k:'lowpass',f:700,g:.6,p:i%2?.2:-.2});if(i%2)FX.jingle(i*.3)}await say_('The horses clip-clop around the square, with their harness bells jingling.',5.5);FX.sip();await say_('Back at the barn, you get a warm cup of cider.',4)},
+  end:'You pull a piece of hay out of your hair and smile.',food:{apple:6},card:'The farmers market: We picked these apples just for you.'},
+ halloween:{n:'Halloween',when:y=>new Date(y,9,31),days:2,at:[18,22],hi:'Happy Halloween!',go:'Go trick-or-treating downtown',start:'Jack-o-lanterns flicker on every step, and you have on a very silly costume.',mood:'route',
+  async run(){for(const[a,b]of[['A door creaks open. Trick or treat! A handful of candy drops into your bag.','knock'],['A friendly ghost pops up from behind a bush. It is only Omar in a bed sheet, and he cannot stop laughing.','ghost'],['An owl hoots from a tree, and one more doorbell rings. This house gives out the big candy bars!','bell']]){for(let i=0;i<6;i++){FX.step(0,'pavement',i%2);await wait(430)}
+   if(b==='knock'){for(let i=0;i<3;i++)N(i*.25,.07,{k:'lowpass',f:600,g:1});T(1.1,1.2,{k:'sawtooth',f:170,f2:260,g:.04,lp:1200,a:.2})}if(b==='ghost'){T(0,1.6,{f:420,f2:640,g:.07,a:.5});giggle(1.7,.2);giggle(2.4,.3)}if(b==='bell'){for(const t of[0,.35])T(t,t?.9:.25,{f:360,f2:330,g:.12,a:.06,p:.7});bell(1.6,659,.1,0);bell(2,523,.1,0)}
+   await wait(1900);tell(a);for(let i=0;i<7;i++)N(1.2+i*.08,.05,{f:R(1500,3000),q:2,g:.25});giggle(2.6,R(-.8,.8));await wait(6200)}},
+  end:'Your bag is heavy with candy. What a fun night!',gifts:['pumpkin'],food:{candy:3},card:'Your neighbors: Boo! Happy Halloween!'},
+ veterans:{n:'Veterans Day',when:y=>new Date(y,10,11),days:2,at:[10,16],hi:'Veterans Day is here.',go:'Go to the Veterans Day parade',start:'Flags wave all along the street, and you find a good spot at the curb.',mood:'party',
+  async run(){drums(0,14,.5);await wait(3500);tell('Here they come! Veterans of all ages march by, and some ride in old cars with the tops down.');cheer(0,.7);await wait(5000);FX.horn(0,-.5);await wait(1200);tell('The band plays America the Beautiful.');await wait(song('america','brass',.75)*1000);cheer();await say_('You clap until your hands hurt.',3.5)},
+  end:'You thank a few of them on the way out, and they shake your hand.',card:'The veterans hall: Thank you for cheering us on.'},
+ thanksgiving:{n:'Thanksgiving',when:y=>nth(y,10,4,4),days:4,at:[13,19],hi:'Happy Thanksgiving!',go:'Go to the Thanksgiving dinner',start:'One long table stretches down the middle of the hall, and there is a chair with your name on it.',mood:'rest',eat:1,
+  async run(){FX.plate();await say_('Turkey, stuffing, mashed potatoes and cranberry sauce go around the table, and your plate fills up fast.',6);for(let i=0;i<3;i++){FX.fork();FX.chew(.4);await wait(2300)}await say_('One at a time, everyone says what they are thankful for. When it is your turn, you say, all of you.',7);cheer(0,.35);FX.plate(1);await say_('Then comes the pie!',3.5)},
+  end:'You could not eat another bite. They send you home with leftovers.',food:{pie:2},card:'Your neighbors: We are so thankful for you. Happy Thanksgiving!'},
+ xmas:{n:'Christmas',when:y=>new Date(y,11,24),days:5,at:[17,22],hi:'Merry Christmas!',go:'Go to the Christmas tree lighting',start:'Snowflakes drift down over downtown, and everyone gathers around a giant tree.',mood:'party',
+  async run(){for(let i=0;i<16;i++)FX.jingle(i*.22);await say_('Sleigh bells jingle as a horse and sleigh pull up. Somebody hands you hot cocoa with a peppermint stick.',7);tell('Three, two, one! The tree lights up, red and green and gold, all the way to the star on top.');for(let i=0;i<14;i++)bell(2.6+i*.09,784*2**([0,4,7,12][i%4]/12),.03,R(-.7,.7));cheer(3);await wait(7500);tell('The carolers start to sing, and you sing along.');for(let i=0;i<60;i++)FX.jingle(i*.35);await wait(song('jingle','choir',.35)*1000+500);tell('Then everyone gets quiet for one last song.');await wait(1500);await wait(song('silent','choir',.62)*1000);cheer(0,.4);await wait(3000)},
+  end:'You walk back through the falling snow, humming all the way.',gifts:['globe','train','bear'],food:{ginger:4},card:'Your neighbors: Merry Christmas! We hope this makes you smile.'}};
+HOLIDAY.memorial.when=y=>{const d=new Date(y,4,31);d.setDate(31-(d.getDay()+6)%7);return d}; // the last Monday in May
+const holSpan=(k,y)=>{const a=HOLIDAY[k].when(y),b=new Date(a);b.setDate(b.getDate()+HOLIDAY[k].days-1);return[iso(a),iso(b)]};
+const holOpen=h=>{const[a,b]=holSpan(h.k,h.y),t=iso(new Date());return t>=a&&t<=b};
+// Looks for holidays that have started since this player began, and mails a present for each one
+function checkHolidays(){
+  const now=new Date(),t=iso(now),y=now.getFullYear(),fresh_=[];
+  for(const k in HOLIDAY){const Y=holSpan(k,y)[0]<=t?y:y-1,[a,b]=holSpan(k,Y);if(b<S.since||S.hol.some(h=>h.k===k&&h.y===Y))continue;
+    S.hol=S.hol.filter(h=>h.k!==k||h.went);S.hol.push({k,y:Y,went:false});S.mail.push({g:k,y:Y});fresh_.push({k,y:Y,a})}
+  S.hol=S.hol.filter(h=>h.y>=y-1||!h.went);
+  if(!fresh_.length)return;fresh_.sort((p,q)=>p.a<q.a?-1:1);const open=fresh_.filter(holOpen),late=fresh_.filter(h=>!holOpen(h));
+  S.news.push([...open.map(h=>HOLIDAY[h.k].hi),late.length?`You missed ${late.length>3?late.length+' holidays':listing(late.map(h=>HOLIDAY[h.k].n))}, but it is not too late! ${late.length>1?'The celebrations were':'The celebration was'} saved for you.`:'',`Look for ${fresh_.length>1?'the celebrations':'it'} ${S.home==='bend'?'on Main Street':'downtown'}, and check your mailbox at home for ${fresh_.length>1?'packages':'a package'}.`].filter(Boolean).join(' '));
+}
+const holItems=()=>S.hol.filter(h=>!h.went||holOpen(h)).sort((p,q)=>holSpan(q.k,q.y)[0]<holSpan(p.k,p.y)[0]?-1:1);
+function holidayMenu(again){const a=holItems().filter(h=>h.went===again),it=h=>({t:HOLIDAY[h.k].go+(h.went?' again':''),f:()=>celebrate(h)});if(!a.length)return[];if(a.length<3)return a.map(it);
+  const b=()=>here();return[{t:again?'Holiday celebrations again':`Holiday celebrations, ${a.length} to enjoy`,f:()=>show('Which celebration would you like to go to?',[...a.map(it),{t:'Back',f:b}],{q:false,back:b})}]}
+async function celebrate(h){
+  const o=HOLIDAY[h.k],now=hour(),[from,to]=o.at;let first='';
+  if(now<from||now>=to){const hunger=S.hunger,clean=S.clean;pass((from*60-S.t%1440+1440)%1440+(h.k==='newyear'?45:0));S.hunger=Math.min(hunger,40);S.clean=clean;first='You take it easy and have a snack until it is time. '}
+  mood=o.mood;ambience();await scene(first+o.start+along(),'Skip the celebration',async()=>{await wait(Math.min(9500,2500+(first+o.start).length*55));await o.run()});
+  pass(h.k==='newyear'?45:60);if(o.eat||h.k==='thanksgiving')S.hunger=0;S.energy=clamp(S.energy+10,0,100);
+  const was=S.hol.find(x=>x.k===h.k&&x.y===h.y);if(was)was.went=true;let more='';
+  if(o.show&&!S.rec.some(x=>x.k==='fireworks')){S.rec.push({n:'Fireworks downtown',k:'fireworks'});more=' The sound of the fireworks is saved in your phone, under Sound memories.'}
+  here(`${o.end}${more} It is ${clock()}.`);
+}
+const showNight=()=>S&&(hour()>=20||hour()<1)&&S.hol.some(h=>HOLIDAY[h.k].show&&holOpen(h));
+// Fireworks far across town, on the nights they run. An open window lets in more of the sound
+const farShow=()=>{const g=S.place==='home'?(S.win?.5:.16):.4,p=R(-.7,.7);for(let i=0;i<Math.floor(R(1,4));i++)boom(i*R(.4,.9),p,g*R(.5,1),amb);if(S.win||S.place!=='home')for(let i=0;i<8;i++)N(.6+R(0,1),.02,{k:'highpass',f:3200,g:.07,p,bus:amb})};
+
+// ---------- pets and children ----------
+const meow=(at=0,p=0,g=1,bus)=>{const f=R(520,680);T(at,.28,{k:'sawtooth',f,f2:f*1.55,g:.06*g,lp:2300,a:.07,p,bus});T(at+.22,.45,{k:'sawtooth',f:f*1.5,f2:f*.85,g:.06*g,lp:1900,a:.06,p,bus})};
+const purr=(at=0,d=4,g=1)=>{for(let t=0;t<d;t+=1.5){pulse(at+t,1.1,{f:420,rate:25,g:.9*g,a:.25,bus:sfx});pulse(at+t+.85,.75,{f:330,rate:23,g:.7*g,a:.2,bus:sfx})}};
+const hop=(at=0,n=4)=>{for(let i=0;i<n;i++){N(at+i*.3,.07,{k:'lowpass',f:420,g:.7,p:-.4+i*.25});N(at+i*.3+.07,.05,{k:'lowpass',f:520,g:.5,p:-.4+i*.25})}};
+const wheek=(at=0,p=0,g=1,bus)=>{for(let i=0;i<3;i++){const f=R(900,1100);T(at+i*.32,.24,{k:'triangle',f,f2:f*2,g:.07*g,a:.04,p,bus})}};
+const chirps=(at=0,p=0,g=1,bus)=>{for(let i=0;i<7;i++){const f=R(2400,3900);T(at+i*R(.13,.2),.1,{f,f2:f*R(.75,1.3),g:.05*g,a:.015,p,bus})}};
+const coo=(at=0,p=0,g=1,bus)=>{for(let i=0;i<2;i++){const f=R(430,520);T(at+i*.6,.45,{k:'triangle',f,f2:f*(i?.8:1.35),g:.08*g,a:.1,lp:1500,p,bus})}};
+const PET={
+ dog:{w:'dog',call:(a,p,g,b)=>FX.bark(a,p,g,b),feed:'Crunch, crunch, crunch. The bowl is empty in about ten seconds.',idle:['{n} is snoring on the rug.','{n} thumps a happy tail when you walk by.'],
+  do:[['Scratch behind the ears','{n} leans on your leg and sighs.',()=>{FX.jingle();FX.pant(.6)}],['Throw a ball in the yard','{n} races after it, brings it back, and drops it on your foot.',async()=>{FX.whoosh();FX.bark(.6,.5);await wait(1800);for(let i=0;i<8;i++){FX.jingle(i*.2);N(i*.2,.05,{k:'lowpass',f:600,g:.5,p:.7-i*.1})}await wait(1900);FX.pant();FX.thud(.5);await wait(1500)}],['Go for a walk','You go all the way around the block. {n} has to sniff every single tree.',async()=>{FX.door();await wait(900);for(let i=0;i<14;i++){FX.step(0,'pavement',i%2);FX.jingle(.1);if(i===6)FX.pant();await wait(480)}for(let i=0;i<5;i++)N(i*.16,.07,{f:2600,q:1,g:.2,p:.3});bird();await wait(2200);FX.bark(0,.3);await wait(1200)}]]},
+ cat:{w:'cat',call:meow,feed:'{n} sniffs the bowl, thinks it over, and decides it will do.',idle:['{n} is curled up in a warm spot by the window.','{n} walks right across your feet on the way to somewhere important.'],
+  do:[['Pet softly','{n} purrs so hard you can feel it in your hands.',()=>purr(0,5)],['Play with a string','{n} crouches, wiggles, and pounces!',async()=>{for(let i=0;i<5;i++)N(i*.35,.2,{k:'highpass',f:2600,g:.13,p:i%2?.4:-.4});await wait(2000);FX.thud();meow(.4);await wait(1600)}],['Sit together in a quiet spot','{n} kneads your lap like bread dough, then falls asleep.',()=>{N(0,.6,{k:'lowpass',f:500,g:.35,a:.15});purr(1,6,.8)}]]},
+ rabbit:{w:'rabbit',call:(a)=>hop(a,3),feed:'Tiny, quick bites. {n} eats the carrot top first and saves the orange part for last.',idle:['{n} is stretched out flat on the cool floor.','{n} hops once around the room, just because.'],
+  do:[['Stroke those soft ears','{n} settles down flat and closes both eyes.',()=>N(0,2.4,{k:'highpass',f:3000,g:.05,a:.8})],['Let out to hop around','{n} zooms around the table, leaps in the air, and twists. That means happy!',async()=>{hop(0,6);await wait(2100);hop(0,8);await wait(2600)}]]},
+ bird:{w:'parakeet',call:chirps,feed:'Seeds crack and hulls fly everywhere. {n} chirps with a full beak.',idle:['{n} is chattering at the mirror.','{n} whistles two notes of a tune, over and over.'],
+  do:[['Whistle a tune together','You whistle, and {n} whistles right back.',async()=>{for(const[i,f]of[784,988,1175].entries())T(i*.28,.25,{f,g:.09,a:.04});await wait(1400);for(const[i,f]of[1568,1976,2350].entries())T(i*.24,.2,{f,f2:f*1.05,g:.06,a:.02,p:.3});chirps(1);await wait(2500)}],['Hold out a finger','{n} hops on and tiptoes up your arm to your shoulder.',()=>{FX.wings?.(0,.5,0);chirps(1,.5)}]]},
+ guinea:{w:'guinea pig',call:wheek,feed:'{n} hears the bag rustle and squeals with joy before you even open it.',idle:['{n} is popping up and down in the hay like popcorn.','{n} mutters quietly inside a little wooden house.'],
+  do:[['Hold in a warm towel','{n} makes a low, happy rumble.',()=>{FX.towel();purr(1.5,3,.5)}],['Build a maze out of boxes','{n} scurries through every tunnel and finds the lettuce at the end.',async()=>{FX.cupboard();for(let i=0;i<16;i++)N(1+i*.12,.04,{f:1500,q:1.5,g:.25,p:-.7+i*.09});await wait(3200);wheek();FX.crunch();await wait(1800)}]]}};
+const SHELTER=[['dog','Biscuit','a floppy brown puppy who trips over his own feet',6000],['cat','Pepper','a sleek black cat who talks to everyone who walks by',4000],['rabbit','Clover','a soft gray rabbit with one ear up and one ear down',3000],['dog','Duchess','a calm old hound with a gray muzzle, who only wants a warm rug',3000],['bird','Pip','a bright green parakeet who never runs out of things to say',2500],['guinea','Popcorn','a round little guinea pig who jumps when he is happy',2500],
+ ['cat','Marmalade','a fluffy orange kitten with very big ideas',5000],['dog','Ranger','a shepherd mix who carries a tennis ball everywhere he goes',5000],['cat','Moses','a big sleepy tomcat with a purr like a tractor',3000],['bird','Skye','a pale blue parakeet who loves to whistle',2500],['dog','Dot','a tiny spotted dog with a great big bark',5000],['rabbit','Waffles','a brown and white rabbit who loves having his nose rubbed',3000]];
+const AGE=['baby','toddler','child','teenager'];
+const KIDS=[[0,'Lily','She is four months old, and she grabs hold of your finger and will not let go.'],[1,'Mateo','He is two years old and wants to show you every truck in the toy box.'],[2,'Zoe','She is seven. She loves bugs, library books and knock-knock jokes.'],[3,'Caleb','He is fifteen. He plays the guitar quietly and likes to cook.'],[0,'Noah','He is six months old, and he laughs every time someone sneezes.'],[1,'Ruby','She is three years old and only wears rain boots, even indoors.'],[2,'Eli','He is nine. He builds tiny towns out of cardboard, and he is a little shy at first.'],[3,'Nina','She is fourteen. She is quick and funny, and she wants to be a pilot.'],
+ [0,'Grace','She is five months old, with a serious little face and the softest hair.'],[1,'Theo','He is two and a half, and he hums to himself while he plays.'],[2,'Amara','She is eight. She can whistle louder than anyone, and she is good at checkers.'],[3,'Jonah','He is sixteen. He fixes old radios, and he says he would just like somewhere to call home.']];
+const kitchen=async()=>{FX.cupboard();await wait(1000);for(let i=0;i<8;i++)N(i*.3,.16,{f:1400,q:1.5,g:.2,a:.03,p:i%2?.2:-.2});await wait(2600)};
+// What you can do together: the choice, what happens, its sounds, and anything it leaves behind
+const PLAY=[
+ [['Give {n} a bottle','{n} drinks it all, sighs, and blinks up at you.',async()=>{for(let i=0;i<8;i++)N(i*.5,.14,{f:900,q:3,g:.13,a:.04});await wait(4300);coo();await wait(1600)}],['Rock {n} to sleep','The music box plays, and {n} gets heavier and heavier in your arms.',async()=>{for(let i=0;i<5;i++)N(i*2.2,.5,{k:'lowpass',f:260,g:.35,a:.15,p:i%2?.2:-.2});await wait(song('waltz','box',.42)*1000);coo(0,0,.5);await wait(1500)}],['Play peekaboo','Peekaboo! {n} squeals and laughs, every single time.',async()=>{for(let i=0;i<3;i++){FX.towel();await wait(1500);giggle(0);giggle(.7);await wait(1900)}}]],
+ [['Build a tower of blocks','Up, up, up, and then, crash! {n} claps and wants to do it again.',async()=>{for(let i=0;i<6;i++){bell(0,500+i*70,.03,0);N(0,.05,{f:1100,q:4,g:.5});await wait(600)}for(let i=0;i<10;i++)N(i*.07,.06,{f:R(700,1400),q:4,g:.6,p:R(-.5,.5)});giggle(.8);giggle(1.5);await wait(3000)}],['Read a picture book','{n} makes all the animal noises, and some of them are even right.',async()=>{FX.page();await wait(1800);FX.moo();await wait(2000);FX.page();await wait(1000);meow();await wait(1500);FX.page();FX.bark(.8);giggle(1.8);await wait(3200)}],['Dance around the kitchen','{n} stomps and twirls until you are both too dizzy to stand.',async()=>{const d=song('jig','fiddle',.2);for(let i=0;i<d/.4;i++)N(i*.4,.06,{k:'lowpass',f:500,g:.6,p:i%2?.3:-.3});await wait(d*1000);giggle();await wait(1300)}]],
+ [['Play catch outside','Back and forth it goes. {n} catches a hard one and cheers.',async()=>{for(let i=0;i<6;i++){FX.whoosh();N(.55,.06,{k:'lowpass',f:900,g:1,p:i%2?-.5:.6});if(i===3)bird();await wait(1100)}giggle();await wait(1200)}],['Bake cookies together','Flour everywhere! You end up with four good cookies and one that {n} ate too soon.',async()=>{await kitchen();await kitchen();FX.ding();giggle(.6);await wait(1800)},()=>{S.pantry.food.cookies=(S.pantry.food.cookies||0)+4;return' The cookies are in the pantry.'}],['Read a bedtime story','Just one more chapter, {n} says. And then, just one more after that.',async()=>{for(let i=0;i<3;i++){FX.page();await wait(2400)}FX.yawn();await wait(1800)}]],
+ [['Cook dinner together','{n} handles the spices, and it turns out better than when you make it.',async()=>{await kitchen();FX.sizzle(0,4);await wait(4200);FX.plate();await wait(900)},()=>{S.meals++;return' There is an extra home-cooked meal for later.'}],['Talk about the day','It starts with, it was fine. An hour later, {n} has told you everything, and you are both laughing.',async()=>{talk({bus:sfx,f:190,g:.15,n:5,p:.3});await wait(2600);talk({bus:sfx,f:me().f,g:.15,n:5,p:-.1});await wait(2400);talk({bus:sfx,f:190,g:.16,n:11,p:.3});await wait(3000)}],['Play some music together','{n} picks a tune and you keep the beat on the table.',async()=>{const d=song('saints','fiddle',.24);for(let i=0;i<d/.48;i++)N(i*.48,.06,{k:'lowpass',f:700,g:.7,p:-.3});await wait(d*1000+400)}]]];
+const IDLE=[['{n} is babbling at the ceiling fan.','{n} is chewing on a rubber duck.'],['{n} is stacking cups on the kitchen floor.','{n} runs up to show you a sock.'],['{n} is drawing at the table.','{n} is building something out of cardboard and will not say what.'],['{n} waves without looking up from a book.','{n} is humming along to some music.']];
+const fill=(t,x)=>t.replaceAll('{n}',x.n),famNames=a=>listing(a.map(x=>x.n)),everyone=()=>[...S.kids,...S.pets];
+const famLook=()=>{const a=[...everyone()].sort(()=>Math.random()-.5).slice(0,2);return a.map(x=>' '+fill(pick(x.k?PET[x.k].idle:IDLE[x.a]),x)).join('')};
+const along=(age=0)=>{const a=[...S.kids.filter(c=>c.a>=age),...S.pets.filter(p=>p.k==='dog'&&!age)];return a.length?` ${famNames(a)} ${a.length>1?'come':'comes'} along, too.`:''};
+const famSound=(bus=amb)=>{const x=pick(everyone()),p=R(-.8,.8);if(!x)return;if(x.k){if(x.k!=='rabbit')PET[x.k].call(0,p,.35,bus)}else if(x.a<1)coo(0,p,.5,bus);else if(x.a<3){const f=R(430,560);for(let i=0;i<4;i++)T(i*.13,.09,{k:'triangle',f:f*(1.2-i*.06),g:.035,a:.015,p,bus})}};
+function famDay(){ // children who grow up move on a stage every 20 days at home
+  for(const c of S.kids)if(c.grow&&c.a<3&&day()>=c.since+20){c.a++;c.since=day();S.news.push(`${c.n} is growing up so fast! ${c.n} is a ${AGE[c.a]} now.`)}
+}
+function family_(msg){
+  const b=()=>here(),need=x=>x.did!==day()?x.k?', hungry':', hoping for some time with you':'';
+  show(msg||'Who would you like to spend time with?',[...S.kids.map(c=>({t:`${c.n}, your ${AGE[c.a]==='baby'||AGE[c.a]==='toddler'||AGE[c.a]==='teenager'?AGE[c.a]:'child'}${need(c)}`,f:()=>withKid(c)})),...S.pets.map(p=>({t:`${p.n}, your ${PET[p.k].w}${need(p)}`,f:()=>withPet(p)})),{t:'Take everybody to the park',f:park},{t:'Back',f:b}],{q:false,back:b});
+}
+async function share(x,start,run,text,min,extra,menu){
+  await scene(start,'Skip ahead',async()=>{await wait(1400);await run();await wait(900)});
+  const first=x.did!==day();pass(min);x.did=day();x.love=Math.min(100,x.love+(first?6:2));if(first)S.energy=clamp(S.energy+4,0,100);const m=fill(text,x)+(extra?extra():'');save();menu(x,m);
+}
+function withPet(p,msg){
+  const k=PET[p.k],b=()=>family_();show(msg||`${p.n} ${p.love<30?'is still getting to know you':p.love<70?'is happy to see you':'adores you, and wants to be wherever you are'}.`,[
+   {t:p.did===day()?`Give ${p.n} a treat`:`Feed ${p.n}`,f:()=>share(p,p.did===day()?`You reach for the treats, and ${p.n} is there before the lid is off.`:`You fill up the bowl for ${p.n}.`,async()=>{for(let i=0;i<14;i++)N(i*.05,.04,{f:R(1800,3200),q:3,g:.35});k.call(1.2,.3,.7,sfx);await wait(2400);FX.crunch();await wait(1600)},k.feed,10,null,withPet)},
+   ...k.do.map(a=>({t:a[0],f:()=>share(p,`You call ${p.n} over.`,async()=>{k.call(0,.4,.8,sfx);await wait(1500);await a[2]();await wait(a[2].constructor.name==='AsyncFunction'?300:4200)},a[1],20,null,withPet)})),
+   {t:'Change the name',f:()=>nameIt(`What would you like to call your ${k.w}?`,p.n,n=>{p.n=n;save();withPet(p,`${n} it is!`)},()=>withPet(p))},{t:'Back',f:b}],{q:false,back:b});
+}
+function withKid(c,msg){
+  const b=()=>family_(),hi=c.a===0?`${c.n} looks up at you and ${c.love<30?'studies your face':'breaks into a big gummy smile'}.`:c.love<30?`${c.n} gives you a small smile. You are still getting to know each other.`:c.love<70?`${c.n} looks up. Hi, ${S.call||S.name}!`:`${c.n} gives you a big hug. Hi, ${S.call||S.name}!`;
+  show(msg||hi,[...PLAY[c.a].map(a=>({t:fill(a[0],c),f:()=>share(c,pick(['You find a cozy spot together.','You put everything else aside for a while.','Just the two of you, and nowhere to be.']),a[2],a[1],30,a[3],withKid)})),
+   ...(c.a<3?[{t:c.grow?`${c.n} is growing up over time. Change that`:`${c.n} will stay a ${AGE[c.a]}. Change that`,f:()=>{c.grow=!c.grow;c.since=day();save();withKid(c,c.grow?`${c.n} will grow up over time.`:`${c.n} will stay a ${AGE[c.a]}.`)}}]:[]),{t:'Back',f:b}],{q:false,back:b});
+}
+async function park(){
+  const a=everyone(),dog=S.pets.some(p=>p.k==='dog');
+  const go=[...S.kids,...S.pets.filter(p=>p.k==='dog')];if(!go.length){say(`${famNames(a)} would rather stay home where it is cozy.`);return}
+  mood='park';ambience();await scene(`You head to the park with ${famNames(go)}.`,'Skip ahead',async()=>{for(let i=0;i<8;i++){FX.step(0,'gravel',i%2);if(dog)FX.jingle(.1);await wait(480)}
+    if(S.kids.length){for(let i=0;i<5;i++){T(i*1.1,.35,{k:'triangle',f:620,f2:740,g:.035,p:-.5,a:.1});T(i*1.1+.5,.35,{k:'triangle',f:700,f2:590,g:.03,p:-.3,a:.1})}giggle(1,-.4);giggle(3,-.4);tell('The swings creak back and forth. Higher, higher!');await wait(6000)}
+    if(dog){FX.whoosh();FX.bark(.5,.5);tell('You throw the ball as far as you can, and off goes the chase.');await wait(3200);FX.pant();await wait(2400)}
+    FX.ding();tell('An ice cream cart rolls by, and of course you have to stop.');await wait(4500)});
+  go.forEach(x=>{x.did=day();x.love=Math.min(100,x.love+5)});pass(60);S.energy=clamp(S.energy+4,0,100);S.hunger=clamp(S.hunger-10,0,100);here(`You walk home slowly, sticky and happy.`);
+}
+function nameIt(q,was,ok,b){
+  const f=field('input','pal','Name'),go=()=>ok($('pal').value.trim().slice(0,24)||was);f[1].maxLength=24;f[1].value=was;f[1].onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();go()}};
+  show(q,[{t:'Save the name',f:go},{t:'Back',f:b}],{q:false,form:f,back:b});
+}
+const SITTER=' When you are at work or out of town, June from next door looks after everyone, so you never have to worry.';
+function shelterMenu(){
+  const b=()=>here();if(S.pets.length>=6){say('Six pets is a full house! They would love all of your attention.');return}
+  const a=SHELTER.filter(p=>!S.pets.some(x=>x.from===p[1])),n=Math.min(5,a.length),list=Array.from({length:n},(_,i)=>a[(day()*2+i)%a.length]);
+  show(`These friends are looking for a home. ${purse()}`,[...list.map(p=>({t:`${p[1]}, ${p[2]}`,f:()=>meetPet(p)})),{t:'Back',f:b}],{q:false,back:b});
+}
+function meetPet(p){
+  const k=PET[p[0]],b=shelterMenu;k.call(.5,.2,.9,sfx);show(`You sit down on the floor and meet ${p[1]}, ${p[2]}. The fee is ${short(p[3])}, and it covers the shots and a bag of food.`,[
+   {t:`Adopt ${p[1]}, ${short(p[3])}`,f:()=>{if(S.cash+S.bank<p[3]){FX.wrong();say(`Not enough money. ${purse()}`);return}nameIt(`${p[1]} is coming home with you! Keep the name, or pick a new one.`,p[1],async n=>{
+     if(!payAny(p[3])){FX.wrong();say(`Not enough money. ${purse()}`);return}const first=!everyone().length,x={k:p[0],n,from:p[1],love:10,did:0};S.pets.push(x);save();
+     await scene(`You sign the papers, and ${n} is yours.`,'Skip ahead',async()=>{FX.jot();await wait(1500);FX.stamp();await wait(900);k.call(0,.2,1,sfx);await wait(1800);FX.good();await wait(700)});
+     here(`${n} is part of the family now, and is waiting for you at home.${first?SITTER:''}`)},()=>meetPet(p))}},
+   {t:`Play with ${p[1]} a little longer`,f:()=>{k.call(0,0,1,sfx);if(p[0]==='cat')purr(1,3);say(`${p[1]} likes you already.`)}},{t:'Back',f:b}],{q:false,back:b});
+}
+function familyAgency(){
+  const b=()=>here();if(S.kids.length>=4){say('The caseworker smiles. Four children is a big, wonderful family! They need you most of all.');return}
+  show('The caseworker pulls up a chair for you. Who would you like to meet? There is no fee, and no hurry.',[['A baby',0],['A toddler',1],['A school-age child',2],['A teenager',3]].map(x=>({t:x[0],f:()=>meetList(x[1])})).concat({t:'Back',f:b}),{q:false,back:b});
+}
+function meetList(a){
+  const l=KIDS.filter(c=>c[0]===a&&!S.kids.some(x=>x.from===c[1]));if(!l.length){say('Everyone that age has found a home right now. What good news!');return}
+  show(`The caseworker tells you about ${listing(l.map(c=>c[1]))}.`,[...l.map(c=>({t:`Meet ${c[1]}. ${c[2]}`,f:()=>meetKid(c)})),{t:'Back',f:familyAgency}],{q:false,back:familyAgency});
+}
+async function meetKid(c){
+  const[a,n]=c;await scene(`You go down the hall to meet ${n}.`,'Skip ahead',async()=>{for(let i=0;i<4;i++){FX.step(0,'wood',i%2);await wait(480)}FX.door();await wait(1200);tell([`${n} is wrapped in a yellow blanket. The caseworker lets you hold on tight for a while.`,`${n} looks you over, then hands you a toy. It seems you passed the test.`,`${n} is quiet at first. Then you ask one good question, and the stories come tumbling out.`,`You and ${n} talk about music and food and nothing much. Before you know it, an hour has gone by.`][a]);a<1?coo(1):a<3?giggle(1.5):0;await wait(7500)});
+  pass(60);const b=()=>meetList(a);
+  show(`It is time to say goodbye for today. Would you like ${n} to join your family?`,[{t:`Yes, welcome ${n} home`,f:()=>a===0?nameIt(`What would you like to call the baby? You can keep the name ${n}.`,n,x=>howGrow(c,x),b):howGrow(c,n)},{t:'I need more time to think',f:b}],{q:false,back:b});
+}
+function howGrow(c,n){
+  const b=()=>meetList(c[0]),ask=g=>{if(S.call)return join(c,n,g);show(`What should ${n} call you?`,['Mom','Dad','Mama','Papa',S.name].map(t=>({t,f:()=>{S.call=t;join(c,n,g)}})).concat({t:'Back',f:()=>howGrow(c,n)}),{q:false,back:()=>howGrow(c,n)})};
+  if(c[0]===3)return ask(false);
+  show(`Would you like ${n} to grow up over time, or stay a ${AGE[c[0]]}? You can change this later.`,[{t:'Grow up over time',f:()=>ask(true)},{t:`Stay a ${AGE[c[0]]}`,f:()=>ask(false)},{t:'Back',f:b}],{q:false,back:b});
+}
+async function join(c,n,grow){
+  const first=!everyone().length;S.kids.push({n,from:c[1],a:c[0],grow,since:day(),love:15,did:0});save();
+  await scene(`You sign the last page, and the whole office claps. ${n} is family now.`,'Skip ahead',async()=>{FX.jot();await wait(1500);FX.stamp();await wait(900);cheer(0,.5);await wait(3500);FX.cardoor();await wait(900);tell(c[0]<2?`You buckle ${n} in and drive home very, very carefully.`:`${n} looks out the window the whole way home, and asks which house is yours.`);FX.cruise(0,6);await wait(6500);FX.door();await wait(1000);FX.good();await wait(600)});
+  pass(45);S.loc=cityOf();S.place=S.home===cityOf()?'home':S.place;bedKey='';here(`Welcome home, ${n}! Supper is a little late and nobody minds. Your family is waiting in the menu at home whenever you want to spend time together.${first?SITTER:''}`);
+}
+
+// ---------- boat trips ----------
+const SEA={gull:()=>{FX.gull(0,-.5);FX.gull(1.3,.6)},whale:()=>{FX.blow(0,.5);FX.blow(3,.1);splash(4.6,.4,.1)},seal:()=>{FX.seal(0,.6);FX.seal(1.1,.3)},wave:()=>{FX.wave(1,-.5);FX.wave(.8,.5,2.5)},ship:()=>{for(const f of[82,110])T(0,3.4,{k:'sawtooth',f,g:.13,lp:420,a:.3,p:.6})},birds:()=>{bird();bird()},dive:()=>{splash(0,.6,.3);splash(.8,.35,.5)},falls:()=>N(0,6,{k:'lowpass',f:1100,g:.5,a:2,p:-.3,p2:.3}),bell:()=>{bell(0,523,.1,.5);bell(1.6,523,.08,.4)},sail:()=>{for(let i=0;i<5;i++)N(i*.25,.14,{k:'lowpass',f:900,g:.5,p:.2})},rapids:()=>{N(0,5,{f:900,m:2200,f2:700,q:.5,g:.5,a:1});splash(1.5,.7,-.3);splash(2.6,.6,.3)}};
+const BOAT={
+ bend:['a little wooden rowboat',[['The oars dip and creak, and the town slides quietly out of sight.','birds'],['A beaver slaps its tail on the water and disappears.','dive'],['You rest the oars and just drift for a while.','birds']],1],
+ twin:['a tour boat on the Snake River',[['The canyon walls rise straight up on both sides, and every sound bounces back at you.','birds'],['The Perrine Bridge passes far overhead, 486 feet up. People jump from it with parachutes!','gull'],['You float close to Pillar Falls, where the river tumbles around tall towers of rock.','falls']]],
+ slc:['a sailboat on the Great Salt Lake',[['The sail snaps full, and the boat leans and hurries along.','sail'],['The captain says the water is so salty that people float on top like corks.','wave'],['Antelope Island slides by, where wild bison roam. Gulls follow you the whole way.','gull']],1],
+ den:['a bright yellow kayak at Confluence Park',[['You push off right where Cherry Creek meets the South Platte River, in the middle of the city.','birds'],['Hold on! You bounce through the little rapids, and cold water splashes your face.','rapids'],['You spin around in the calm water below, laughing.','dive']],1],
+ oma:['a riverboat on the Missouri River',[['The wide brown river carries you along, strong and slow.','wave'],['You pass under the long footbridge where people stand in Nebraska and Iowa at the same time.','birds'],['The captain rings the bell and lets you hold the big wooden wheel.','bell']]],
+ chi:['a tour boat on Lake Michigan',[['The boat pulls out past the harbor wall, and the lake opens up as big as an ocean.','wave'],['The guide points out the skyline, one tall tower after another, all along the shore.','gull'],['The wind picks up, and a little spray lands on your face.','wave']]],
+ brag:['a whale watching boat out of Noyo Harbor',[['You ride down the river, under the tall highway bridge, and out into the swells.','wave'],['Harbor seals watch you go by from the rocks.','seal'],['The captain cuts the engine. Everyone listens. There! A gray whale comes up to breathe.','whale']]],
+ reno:['a big paddle wheeler up at Lake Tahoe',[['The paddle wheel slaps the water, and the air smells like snow and pine trees.','wave'],['The lake is more than 1,600 feet deep, and so clear that people can see far down into it.','birds'],['The captain blows the whistle, and it echoes off the mountains.','ship']]],
+ sac:['a riverboat on the Sacramento River',[['You glide away from the old wooden buildings of the waterfront.','birds'],['You pass under the golden Tower Bridge, with cars humming overhead.','ship'],['Two river otters pop up beside the boat, then dive back down.','dive']]],
+ det:['a tour boat on the Detroit River',[['The city is on one side and Canada is on the other.','gull'],['A huge freighter rumbles past, longer than two football fields. Its horn shakes your chest.','ship'],['You glide under the Ambassador Bridge, where trucks rumble between two countries.','wave']]],
+ warren:['a sailboat on Lake St. Clair',[['The sail fills, and the boat leans gently to one side.','sail'],['Little waves slap the hull, and other sailboats clink and flap nearby.','wave'],['You trail your hand in the cool water all the way back.','gull']],1],
+ trav:['a tall wooden sailing ship on Grand Traverse Bay',[['Everyone helps haul on the ropes, and the big sails go up with a boom.','sail'],['You sail along beside the cherry orchards of the Old Mission Peninsula.','gull'],['The old lighthouse stands way out at the tip, and a bell buoy clangs nearby.','bell']],1]};
+const boatItem=()=>({t:`Take a boat trip on ${BOAT[cityOf()][0].replace(/ (on|at|out of|up at) .*/,'')}, $15`,f:boatTrip});
+async function boatTrip(){
+  if(!payAny(1500)){FX.wrong();say(`The boat trip is $15. ${purse()}`);return}
+  const k=cityOf(),[what,lines,quiet]=BOAT[k];mood='boat';ambience();
+  await scene(`You climb aboard ${what}.${night()?' The stars are out.':''}${along(k==='den'?2:0)}`,'Skip the boat trip',async()=>{for(let i=0;i<5;i++){FX.plank(0,i%2);await wait(560)}await wait(900);if(k!=='den'&&S.kids.some(c=>c.a<3))giggle(0,.4);if(!quiet){bell(0,660,.09,.2);FX.ignition(.8);await wait(2600)}else{splash(0,.3,0);await wait(1500)}
+    for(const[t,k]of lines){for(let i=0;i<3;i++){if(quiet){N(0,.9,{k:'lowpass',f:500,m:1100,f2:400,g:.35,a:.3,p:i%2?.5:-.5})}else pulse(0,2.6,{f:300,rate:11,g:.55,a:.5,bus:sfx});FX.lap(R(-.5,.5));await wait(1900)}tell(t);await wait(3600);SEA[k]();await wait(6400)}
+    FX.lap(0);await wait(1600)});
+  pass(75);S.energy=clamp(S.energy+8,0,100);save();const b=()=>{mood=null;FX.plank();here('You step back onto solid ground, and it still feels like it is rocking.')};
+  show(`The boat slows down in a calm, quiet spot. ${k==='slc'?'Only tiny brine shrimp can live in water this salty, so there are no fish to catch here.':'There is time to fish before you head in.'}`,[...(k==='slc'?[]:[{t:'Cast your line from the boat',f:fish}]),{t:'Just listen to the water',f:()=>{FX.lap(-.4);SEA[lines[0][1]]();say('You lean back and listen.')}},{t:'Head back to shore',f:b}],{back:b});
+}
+
+// ---------- truck driving, one load from city to city ----------
+let bigRig=false;
+const CARGO=['fresh apples','furniture','toys','ice cream','library books','pianos','flowers','warm bread','bicycles','popcorn','blankets','pet food'];
+const CB=[['Breaker, breaker! How does the road look behind you?',['Clear and dry all the way.','Much obliged, friend! Keep the shiny side up.'],['Watch for a slowpoke in the left lane.','Ha! I know the type. Thanks for the warning.']],['Anybody out there know a good place for pie?',['The diner never closes, and the apple pie is the best.','Well, that settles it. I am getting off at the next exit!'],['My own kitchen.','Then I will be right over. Set an extra plate!']],['This is Big Lou. I have been singing to myself for three hours. Any requests?',['Something slow and sweet.','You got it. Turn your radio down, and hold on to your ears!'],['Please, no.','That is what my dog said, too.']],['Is that your truck up ahead? She is a beauty!',['Thank you! I washed her this morning.','It shows! Safe travels, driver.'],['She is, and she knows it.','Ha ha! Tell her I said hello.']]];
+const airhorn=(at=0,p=0,bus)=>{for(const f of[147,185,220])T(at,1.1,{k:'sawtooth',f,g:.1,lp:1300,a:.05,p,bus})};
+const honk=()=>bigRig?airhorn():FX.horn(0,0,.13);
+const hauls=()=>ROADS.filter(r=>r[0]===cityOf()||r[1]===cityOf()).map((r,i)=>({k:r[0]===cityOf()?r[1]:r[0],mi:r[2],min:r[3],see:r[4],what:CARGO[(day()*5+i*4+S.hauls)%CARGO.length],pay:Math.round(25+r[2]*.35+r[3]*.12)*100}));
+function truckMenu(msg){
+  const b=()=>here();show(`${typeof msg==='string'?msg:'The dispatcher has loads ready to go. You drive one of their trucks, so you do not need your own.'} Pick a load. You end up in the city where you drop it off. ${S.car&&carHere()?'Your own car stays parked here. ':parked()}`,[...hauls().map(h=>({t:`${cap(h.what)} to ${full(h.k)}. ${h.mi} miles, ${hrs(h.min+60)} with loading, pays ${short(h.pay)}`,f:()=>haul(h)})),{t:'Back',f:b}],{q:false,back:b});
+}
+async function cbCall(){
+  if(skipping)return;await doneWithControls();if(skipping)return;const[line,...ans]=pick(CB),stop=FX.road();FX.radio();talk({at:.5,bus:sfx,f:115,g:.15,p:.3,n:8});
+  const said=await new Promise(done=>{const w={r:()=>done(null),id:0};waiters.push(w);const go=a=>()=>{waiters=waiters.filter(x=>x!==w);done(a)};
+    show(`A voice crackles on the CB radio: ${line}`,[...ans.map(a=>({t:a[0],f:go(a)})),{t:'Let somebody else answer',f:go([])},{t:'Skip the drive',f:skip}],{q:false,back:skip})});
+  if(!skipping&&said){show(said.length?`The voice says: ${said[1]}`:'You let the radio chatter on and watch the road.',driveList('Skip the drive'),{q:false,back:skip,scene:true});if(said.length){FX.radio();talk({at:.4,bus:sfx,f:115,g:.15,p:.3,n:6})}await wait(5200)}
+  stop();
+}
+async function haul(h){
+  const tired=Math.round(h.min/60*4)+4;if(S.energy<tired+5){say(`You are too tired for that haul. You need ${tired+5} energy and have ${Math.round(S.energy)}. Get some sleep or have a coffee first.`);return}
+  const d=h.min>300?22:h.min>100?16:11;S.loc=cityOf();bigRig=true;
+  await scene(`You climb up into the cab of a big truck, loaded with ${h.what}. H blows the air horn.`,'Skip the drive',async()=>{
+    for(let i=0;i<3;i++){FX.iron(0,i%2);await wait(480)}FX.cardoor(0,-.2);await wait(900);FX.ignition();await wait(2300);FX.air();S.place=hub();mood='highway';ambience();muffle(true);await wait(900);airhorn(0,0);
+    FX.cruise(0,d,true);await wait(d*450);tell(h.see);await wait(d*550);await cbCall();
+    if(!skipping){FX.cruise(0,d,true);await wait(4000);tell('A school bus pulls up beside you, and the kids all pump their arms. They want to hear the horn!');vehicle('bus',{bus:sfx,g:.6});await wait(8500);cheer(0,.35);await wait(Math.max(0,d*1000-12500))}
+    FX.blinker();await wait(1500);tell(`You back up to the loading dock in ${CITIES[h.k].n}, nice and slow.`);for(let i=0;i<7;i++)T(i*.9,.45,{k:'square',f:1180,g:.028,lp:2500});FX.idle(0,7);await wait(6800);FX.air();FX.thud(.3);await doneWithControls();mood=null;muffle(false);await wait(1000);for(let i=0;i<4;i++){FX.thud();await wait(650)}FX.good();await wait(600)},true);
+  bigRig=false;pass(h.min+60);if(h.min>300)S.hunger=Math.min(S.hunger,60);S.energy=clamp(S.energy-tired,0,100);S.cash+=h.pay;S.shifts++;S.hauls++;S.place=h.k==='bend'?'street':h.k;S.loc=h.k;FX.till();
+  here(`Delivered! The ${h.what} made it safe and sound, and you earned ${short(h.pay)}. You are in ${full(h.k)}. It is ${clock()}. ${parked()}${purse()}`);
+}
+const driveList=label=>[{t:label,f:skip},{t:'Car controls',f:()=>carMenu(label)},...(bigRig?[{t:'Blow the air horn',f:honk}]:[])];
+
+// ---------- the mailbox ----------
+Object.assign(FOOD,{ginger:{n:'gingerbread cookie',p:'gingerbread cookies',h:12,e:6,c:150,snd:'crunch'},chocs:{n:'box of chocolates',p:'boxes of chocolates',h:20,e:12,c:600,snd:'chew'},cegg:{n:'chocolate egg',p:'chocolate eggs',h:6,e:5,c:100,snd:'chew'},candy:{n:'bag of candy',p:'bags of candy',h:10,e:10,c:200,snd:'crunch'},pie:{n:'slice of pumpkin pie',p:'slices of pumpkin pie',h:25,e:8,c:350,snd:'chew'},sodabread:{n:'loaf of soda bread',p:'loaves of soda bread',h:30,e:6,c:400,snd:'chew'}});
+['ginger','chocs','cegg','candy','pie','sodabread'].forEach(k=>SHELF.add(k));
+// Presents. The home store does not sell these
+Object.assign(THINGS,{
+ globe:{gift:1,n:'musical snow globe',c:0,t:'Wind up the snow globe',d:'Snow swirls around a tiny village while it plays Silent Night.',f:()=>{FX.ratchet();song('silent','box',.6,1.6)}},
+ train:{gift:1,n:'toy train set',c:0,t:'Run the toy train',d:'The little train chugs around and around its track.',f:()=>{for(const t of[0,.35])T(t,.3,{f:880,g:.06,a:.04});for(let i=0;i<40;i++)N(1+i*.17,.05,{f:i%4?1500:1000,q:2,g:.2,p:Math.sin(i/5)*.7})}},
+ bear:{gift:1,n:'teddy bear',c:0,t:'Hug the teddy bear',d:'It is soft and squishy, and it gives a sleepy little growl.',f:()=>{N(0,.6,{k:'lowpass',f:700,g:.3,a:.2});T(.6,.8,{k:'sawtooth',f:150,f2:105,g:.08,lp:500,a:.15})}},
+ horn:{gift:1,n:'party horn',c:0,t:'Blow the party horn',d:'Toot toot! The paper curls all the way out and snaps back.',f:()=>{for(const t of[0,.45])T(t,t?.8:.3,{k:'sawtooth',f:310,f2:350,g:.1,lp:1700,a:.03});N(1.35,.2,{k:'highpass',f:2500,g:.15})}},
+ musicbox:{gift:1,n:'little music box',c:0,t:'Open the music box',d:'A tiny dancer turns while the music plays.',f:()=>{FX.ratchet();song('waltz','box',.34,1.6)}},
+ sparkler:{gift:1,n:'box of sparklers',c:0,t:'Light a sparkler on the porch',d:'It fizzes and throws off bright gold sparks. You write your name in the air.',f:()=>{N(0,.3,{k:'highpass',f:2200,g:.3,a:.05});N(.3,6,{k:'highpass',f:5000,g:.14,a:.2,p:-.5,p2:.5});for(let i=0;i<40;i++)N(.4+R(0,5),.02,{k:'highpass',f:R(3000,6000),g:R(.1,.3),p:R(-.5,.5)})}},
+ pumpkin:{gift:1,n:'giggling pumpkin',c:0,t:'Tap the giggling pumpkin',d:'The pumpkin lights up and gets the giggles.',f:()=>{for(let i=0;i<4;i++)giggle(i*.8,R(-.2,.2))}}});
+const LETTERS=[['Your mail carrier','Welcome! This is your new mailbox. I come by most days, so check it whenever you leave or come home.'],['Rosa, in Fort Bragg','I am standing on the headlands, and the sea is so loud I can hardly think. Come and see it!',()=>{FX.wave(.8);FX.gull(1.5,.4)}],['Dale','Remember the toast? I have moved on to burning pancakes. Breakfast at the diner is on you.'],['The library','Your library card is ready. Well, it would be, if we knew where you put the last one.'],
+ ['June, in Traverse City','The cherry trees are blooming, and the whole town smells sweet. Wish you were here.',()=>{bird();bird()}],['The Happy Pickle','You are in our Pickle Club! It does not do anything, but we are very proud of you.'],['Hector','I found five dollars I owed you. Here it is, with interest. The interest is this smiley face.',()=>FX.bills(),500],['Priya, in Chicago','I rode the train all day just to listen to it rattle. Best day ever.',()=>FX.rails?.(0,4,1)],
+ ['The seed catalog','Forty pages of tomatoes. You did not know there were forty pages of tomatoes.',()=>FX.page()],['Mei','I knitted you a scarf, and then the cat slept on it. It is the cat\'s scarf now. I will start over.'],['Gus, in Denver','It snowed all night, and this morning there was not a sound anywhere. It was beautiful.'],['Taco Comet','Thank you for eating at Taco Comet! Please enjoy this coupon, which the dog has chewed. Here is five dollars instead.',()=>FX.bark(),500],
+ ['Wendy','No news. I just like getting mail, so I thought you might, too.'],['Omar, in Reno','I won a giant stuffed moose at the arcade. It has its own seat on the bus home.'],['Marcus','The cat says hello again. She also walked across this letter, so please excuse the paw prints.'],['Tess, in Twin Falls','I stood by Shoshone Falls until my hair was soaked. It roars like a thousand trains.',()=>N(0,4,{k:'lowpass',f:900,g:.4,a:.8})],['Leon','Thinking of you and hoping work is going well. Write back, or just call me. You know I talk too much.']];
+const packages=()=>S.mail.filter(m=>m.g).length,mailText=()=>{const p=packages(),l=S.mail.length-p;return listing([...(p?[count(p,'package','packages')]:[]),...(l?[count(l,'letter','letters')]:[])])};
+let mailTold=-1;
+function checkMail(){ // a new day sometimes brings a letter
+  if(S.mailDay===0){S.mailDay=day();S.mail.push({l:0});S.mailN=1}
+  for(let n=0;S.mailDay<day()&&n<3;n++){S.mailDay++;if(S.mail.filter(m=>!m.g).length<5&&Math.random()<.45){S.mail.push({l:S.mailN%LETTERS.length||1});S.mailN=(S.mailN%LETTERS.length||1)+1}}S.mailDay=day();
+  if(!atHome()){mailTold=-1;return}if(S.mail.length>Math.max(0,mailTold))S.news.push(`You have ${mailText()} waiting in your mailbox.`);mailTold=S.mail.length;
+}
+const mailItem=()=>({t:S.mail.length?`Check the mailbox, ${mailText()}`:'Check the mailbox',f:openMailbox});
+async function openMailbox(){
+  await scene(S.inHouse?'You step outside and walk down to your mailbox.':'You go down to the row of mailboxes by the front door and turn your little key.','Skip',async()=>{FX.door();await wait(900);await steps(5,S.inHouse?'gravel':'wood',430);S.inHouse?0:FX.jingle();await wait(400);FX.mailbox();await wait(900);if(S.mail.length)FX.paper();await wait(600)});
+  if(!S.mail.length){here('The mailbox is empty. Maybe tomorrow!');return}mailMenu(`In the mailbox: ${mailText()}.`);
+}
+function mailMenu(msg){
+  const b=()=>{mailTold=S.mail.length;here()};if(!S.mail.length){show(`${msg} That was all your mail.`,[{t:'Go back inside',f:b}],{back:b});return}
+  show(msg,[...[...S.mail].sort((p,q)=>(q.g?1:0)-(p.g?1:0)).map(m=>({t:m.g?`Open the package for ${HOLIDAY[m.g].n}`:`Read the letter from ${LETTERS[m.l][0]}`,f:()=>m.g?openGift(m):readLetter(m)})),{t:'Leave the rest and go inside',f:b}],{q:false,back:b});
+}
+function readLetter(m){const[from,text,snd,c]=LETTERS[m.l];S.mail=S.mail.filter(x=>x!==m);if(c)S.cash+=c;save();FX.page();if(snd)setTimeout(snd,900);mailMenu(`${from} writes: ${text}${c?` You got ${short(c)}.`:''}`)}
+async function openGift(m){
+  const o=HOLIDAY[m.g],wrapped=!!(o.gifts||o.food);
+  await scene(wrapped?'You carry the package inside and set it on the table. It is wrapped in shiny paper, with a big soft bow.':'It is a flat little package with a card inside.','Skip to the gift',async()=>{await wait(4500);if(wrapped){for(let i=0;i<3;i++)N(i*.28,.12,{k:'lowpass',f:700,g:.5});tell('You give it a little shake. Something is in there!');await wait(3000);N(0,.5,{f:1800,m:2600,q:1,g:.25,a:.1});await wait(900);for(let i=0;i<4;i++){N(0,.5,{k:'highpass',f:1500,f2:3800,g:.45,a:.05,p:i%2?.3:-.3});FX.paper(.1);await wait(700)}FX.cupboard();await wait(700)}else{FX.paper();await wait(1200)}FX.good();await wait(500)});
+  S.mail=S.mail.filter(x=>x!==m);const got=[],g=(o.gifts||[]).find(k=>!S.things.includes(k));if(g){S.things.push(g);got.push(`a ${THINGS[g].n}`)}
+  for(const k in o.food||{}){homeFor(k)[k]=(homeFor(k)[k]||0)+o.food[k];got.push(count(o.food[k],FOOD[k].n,FOOD[k].p))}
+  if(!g){S.cash+=2000;got.push('a card with $20 tucked inside')}save();
+  mailMenu(`It is ${listing(got)}! The card says, ${o.card}${g?` To play with the ${THINGS[g].n}, choose Use something in your home.`:''}`);
+}
 
 // ---------- the bathroom ----------
 const cleanText=()=>S.clean>=80?'fresh and clean':S.clean>=50?'clean enough':S.clean>=25?'a little grubby':'dirty, and could really use a shower';
@@ -1479,7 +1837,7 @@ function gig(lead){
 }
 function agency(){
   const b=()=>here(),old=[['Gas station cashier','cashier'],['Gas pump attendant','pump'],['Taxi driver','taxi'],...(carHere()?[['Rideshare driver, in your own car','ride']]:[])];
-  show(`The job board has plenty of openings. Every job is five short tasks. Which one would you like to do today?`,[...['florist','library','mail','mechanic','dogs','server','cook','pickle','taco'].map(k=>({t:GIGS[k].n,f:()=>startShift(k)})),...old.map(o=>({t:o[0],f:()=>startShift(o[1])})),{t:'Back',f:b}],{q:false,back:b});
+  show(`The job board has plenty of openings. Every job is five short tasks. Which one would you like to do today?`,[...['florist','library','mail','mechanic','dogs','server','cook','pickle','taco'].map(k=>({t:GIGS[k].n,f:()=>startShift(k)})),{t:'Truck driver, hauling loads between cities',f:truckMenu},...old.map(o=>({t:o[0],f:()=>startShift(o[1])})),{t:'Back',f:b}],{q:false,back:b});
 }
 
 // ---------- work ----------
@@ -1581,7 +1939,7 @@ function roadSounds(){
     one('Bumps in the road',()=>{for(let i=0;i<4;i++)FX.bump(i*1.1,R(.6,1))},'Little dips you feel while driving.'),one('Rumble strip',()=>FX.rumble(),'You hear this if you drive on the highway while you are sleepy.'),{t:'Back',f:b}],{q:false,back:b});
 }
 function help(){
-  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a job agency, places to eat, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. B goes back from any menu that has a Back choice. In your car, W rolls the windows up and down, F changes the fan, C switches between heat and air conditioning, and U changes the radio station. W, F and C work at home, too. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, wash up in the bathroom at home, eat, sleep, and pay the rent once a week. The bank keeps your savings, can pay the rent for you, and gives home loans with no interest. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run from Sacramento all the way to Detroit, and buses run between all the cities, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Some passengers like to talk, and a friendly answer earns a little extra tip. You can make them quiet in the settings. Your game saves by itself. To start over for good, choose Delete a saved game in the settings or on the title screen.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
+  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a job agency, places to eat, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. B goes back from any menu that has a Back choice. Your mailbox is at home, and holiday celebrations show up downtown, or on Main Street in Cedar Bend. If you miss one, it waits for you. In a car or truck, H honks the horn. In your car, W rolls the windows up and down, F changes the fan, C switches between heat and air conditioning, and U changes the radio station. W, F and C work at home, too. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, wash up in the bathroom at home, eat, sleep, and pay the rent once a week. The bank keeps your savings, can pay the rent for you, and gives home loans with no interest. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run from Sacramento all the way to Detroit, and buses run between all the cities, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Some passengers like to talk, and a friendly answer earns a little extra tip. You can make them quiet in the settings. Your game saves by itself. To start over for good, choose Delete a saved game in the settings or on the title screen.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
 }
 
 // ---------- saving: on this phone, and a private copy in the player's Claude account ----------
@@ -1705,6 +2063,7 @@ addEventListener('keydown',e=>{
   if(k==='p'&&S&&free){e.preventDefault();audio();phone_();return}
   if(k==='r'){say(lastSaid);return}if(!S)return;
   if(k==='b'&&back&&back!==skip){e.preventDefault();audio();back();return}
+  if(k==='h'&&inMyCar()){e.preventDefault();audio();honk();return}
   if(!typing&&'wfcu'.includes(k)&&k.length===1){e.preventDefault();audio();const was=lastSaid;say(control(k));if(!scene_())save();lastSaid=was;return}
   const m={s:status,m:purse,t:()=>`${clock()}, ${DAYS[(day()-1)%7]}, day ${day()}.`,i:packText}[k];
   if(m){const keep=lastSaid;say(m());lastSaid=keep}
@@ -1745,6 +2104,8 @@ function draw(){
   if(p==='rest')art[p]=room('#7d3b3b')+[120,360,600].map(x=>`<path d="M${x+58} 0h4v60h-4z" fill="#2b1c18"/><path d="M${x+30} 92q30-64 60 0z" fill="#f0c35b"/>`+table(x,'#b3261e')).join('');
   if(p==='diner')art[p]=room('#9fd0cf')+'<path d="M0 190H800V262H0z" fill="#b3261e"/><path d="M0 182H800v12H0z" fill="#efe4d8"/>'+[90,230,370,510,650].map(x=>`<ellipse cx="${x+20}" cy="226" rx="34" ry="9" fill="#efe4d8"/><path d="M${x+14} 232h12v44h-12z" fill="#8a8f96"/>`).join('')+win(80,50,170,96)+win(320,50,170,96)+win(560,50,170,96);
   if(p==='pickle'||p==='comet'){const a=p==='pickle';art[p]=sky+hills+`<rect x="200" y="130" width="330" height="134" fill="${a?'#f3e6da':'#5a4a86'}"/><rect x="190" y="112" width="350" height="34" rx="6" fill="${a?'#3f7350':'#e2705a'}"/><text x="365" y="136" text-anchor="middle" font-family="Overpass,Arial" font-weight="800" font-size="22" fill="#fff">${a?'HAPPY PICKLE':'TACO COMET'}</text>${win(224,170,120,58)}<rect x="440" y="166" width="66" height="56" fill="#3a2621"/>${win(446,172,54,44)}<rect x="640" y="120" width="10" height="144" fill="#8a8f96"/><rect x="600" y="96" width="90" height="76" rx="8" fill="${a?'#3f7350':'#e2705a'}"/>`+road+carS(470,'#e3b04b')}
+  if(p==='family')art[p]=room('#f0d9a8')+[70,210,350].map((x,i)=>`<rect x="${x}" y="60" width="110" height="84" fill="#fff"/><circle cx="${x+30}" cy="92" r="14" fill="${['#f0c35b','#e2705a','#6f9a5b'][i]}"/><path d="M${x+52} 128v-26l20-16 20 16v26z" fill="${['#2d6f7c','#b3261e','#5a4a86'][i]}"/>`).join('')+'<rect x="520" y="190" width="210" height="72" rx="14" fill="#2d6f7c"/><rect x="120" y="222" width="40" height="40" fill="#b3261e"/><rect x="164" y="222" width="40" height="40" fill="#6f9a5b"/><rect x="142" y="182" width="40" height="40" fill="#f0c35b"/>'+win(560,50,140,96);
+  if(p==='shelter')art[p]=room('#bcd6c4')+[60,300,540].map((x,i)=>`<rect x="${x}" y="110" width="200" height="152" fill="#e9dcc3"/><ellipse cx="${x+100}" cy="234" rx="44" ry="26" fill="${['#8a5a3c','#3a3437','#d98d4a'][i]}"/><circle cx="${x+136}" cy="206" r="21" fill="${['#8a5a3c','#3a3437','#d98d4a'][i]}"/><path d="M${x+120} 196l4-20 12 12zM${x+140} 188l12-12 4 20z" fill="${['#6b4529','#3a3437','#d98d4a'][i]}"/>`+[0,1,2,3,4,5].map(j=>`<path d="M${x+j*40} 110v152" stroke="#8a8f96" stroke-width="4"/>`).join('')).join('');
   if(p==='agency')art[p]=room('#c9d3d6')+'<rect x="60" y="50" width="280" height="150" fill="#8a5a3c"/>'+[0,1,2,3,4,5,6,7].map(i=>`<rect x="${76+(i%4)*64}" y="${64+(i>>2)*66}" width="52" height="54" fill="${['#fff6ea','#f0c35b','#cfe9ee','#f3e6da'][(i*3)%4]}"/>`).join('')+'<rect x="440" y="196" width="280" height="70" fill="#5b3a28"/><rect x="520" y="140" width="90" height="58" rx="5" fill="#3a3437"/><rect x="527" y="147" width="76" height="42" fill="#9fd0cf"/><circle cx="670" cy="150" r="18" fill="#a86f4e"/><path d="M640 196q2-28 30-28t30 28z" fill="#2d6f7c"/>';
   if(p==='mall')art[p]=room('#e9dccb')+[30,290,550].map((x,j)=>`<rect x="${x}" y="70" width="220" height="194" fill="${['#2d6f7c','#b3261e','#e3b67a'][j]}"/><rect x="${x+14}" y="104" width="192" height="146" fill="#fff1d6"/><path d="M${x+60} 250v-70q0-22 22-24l8-10 8 10q22 2 22 24v70z" fill="${['#c98468','#2d6f7c','#8b5d66'][j]}"/><circle cx="${x+90}" cy="134" r="13" fill="#a86f4e"/><rect x="${x+140}" y="190" width="46" height="60" fill="${['#f0c35b','#6d7f92','#b3261e'][j]}"/><path d="M${x+150} 190q0-20 13-20t13 20" fill="none" stroke="#3a2621" stroke-width="4"/>`).join('');
   if(p==='hard')art[p]=room('#d9b98a')+[40,300,560].map((x,j)=>`<rect x="${x}" y="60" width="200" height="204" fill="#6b4529"/>`+[0,1,2,3].map(k=>`<rect x="${x+12}" y="${78+k*46}" width="176" height="34" fill="${j===1?['#b9aea4','#8a8f96','#b9aea4','#8a8f96'][k]:'#e3b67a'}"/><path d="M${x+12} ${95+k*46}h176" stroke="#0003" stroke-width="3"/>`).join('')).join('')+'<path d="M255 262l24-150h14l-24 150z" fill="#b3261e"/><path d="M262 104h50v20h-50z" fill="#4a4649"/>';
