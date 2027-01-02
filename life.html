@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="game-version" content="30">
+<meta name="game-version" content="31">
 <title>Cedar Bend life simulator</title>
 <meta name="claude:search" content="Cedar Bend is a menu-driven audio life simulator that starts in a small modern river town. The player works as a gas station cashier, pump attendant, taxi or rideshare driver, buys a car and travels by highway, plane, train or bus to real cities from Sacramento and Fort Bragg to Chicago and Detroit, fishes from a dock, shops, saves money at a bank, cooks, eats, sleeps and pays rent. Made for screen readers, keyboard and touch, with generated spatial sound and an illustrated scene of each place. Also called an audio game, life sim or town sim.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -49,7 +49,7 @@ const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){retu
 const prefs=Object.assign({sfx:8,amb:4,chat:true},store.get(PREF)||{});
 
 // ---------- game state. Money is kept in cents, time in minutes since day 1 midnight ----------
-const extras=()=>({fridge:{food:{},fish:[]},pantry:{food:{}},ice:0,mat:{},clothes:[],wear:{},things:[],lot:null,stage:0,inHouse:false,rec:[],bluff:false,win:false,gender:null,clean:85,cab:{win:false,fan:0,mode:'off',radio:0},house:{fan:0,mode:'off'},loan:{owe:0,week:0,day:0},since:'2026-12-20',hol:[],mail:[],mailDay:0,mailN:0,pets:[],kids:[],call:null,hauls:0,gid:Math.random().toString(36).slice(2),at:0});
+const extras=()=>({fridge:{food:{},fish:[]},pantry:{food:{}},ice:0,mat:{},clothes:[],wear:{},things:[],lot:null,stage:0,inHouse:false,rec:[],bluff:false,win:false,gender:null,clean:85,cab:{win:false,fan:0,mode:'off',radio:0},house:{fan:0,mode:'off',radio:0},fav:[],tv:{part:0,cook:0,toon:0},loan:{owe:0,week:0,day:0},since:'2026-12-20',hol:[],mail:[],mailDay:0,mailN:0,pets:[],kids:[],call:null,hauls:0,gid:Math.random().toString(36).slice(2),at:0});
 const fresh=name=>({v:1,name,place:'home',t:8*60,cash:4000,energy:100,hunger:20,food:{apple:2,sandwich:1},fish:[],meals:0,rent:0,rentDay:8,shifts:0,caught:0,bank:0,auto:false,news:[],car:null,carAt:'bend',home:'bend',loc:'bend',...extras(),since:iso(new Date(Date.now()-6048e5))});
 let S=null;
 const FOOD={ // hunger relief, energy lift, price
@@ -88,7 +88,9 @@ function tidy(d){ // fills in anything an older save does not have, and drops an
   if(!d.clothes.length){d.clothes=[...STARTER];STARTER.forEach(k=>d.wear[WEAR[k].s]=k)}
   {const l=e.loan&&typeof e.loan==='object'?e.loan:{};d.loan={owe:n(l.owe,LOANMAX),week:Math.max(2000,n(l.week,LOANMAX)),day:n(l.day)}}
   d.clean=Number.isFinite(e.clean)?clamp(e.clean,0,100):85;
-  for(const k of['cab','house']){const c=e[k]&&typeof e[k]==='object'?e[k]:{};d[k]={win:c.win===true,fan:n(c.fan,3),mode:Object.hasOwn(AIR_,c.mode||'')?c.mode:'off',radio:n(c.radio,STATIONS.length-1)}}
+  d.fav=Array.isArray(e.fav)?e.fav.filter(f=>f&&typeof f.n==='string'&&typeof f.u==='string'&&f.u.startsWith('https://')).slice(0,8).map(f=>({n:f.n.slice(0,60),u:f.u.slice(0,600),id:String(f.id||'').slice(0,40)})):[];
+  d.tv={part:n(e.tv?.part,6),cook:n(e.tv?.cook),toon:n(e.tv?.toon)};
+  for(const k of['cab','house']){const c=e[k]&&typeof e[k]==='object'?e[k]:{};d[k]={win:c.win===true,fan:n(c.fan,3),mode:Object.hasOwn(AIR_,c.mode||'')?c.mode:'off',radio:n(c.radio,STATIONS.length-1+d.fav.length)}}
   d.since=/^\d{4}-\d\d-\d\d$/.test(e.since)?e.since:'2026-12-20';d.mailDay=n(e.mailDay);d.mailN=n(e.mailN);
   d.hol=Array.isArray(e.hol)?e.hol.filter(h=>h&&Object.hasOwn(HOLIDAY,h.k||'')&&Number.isInteger(h.y)).map(h=>({k:h.k,y:h.y,went:h.went===true})):[];
   d.mail=Array.isArray(e.mail)?e.mail.filter(m=>m&&(Object.hasOwn(HOLIDAY,m.g||'')||Number.isInteger(m.l)&&!!LETTERS[m.l])).slice(0,60).map(m=>m.g?{g:m.g,y:n(m.y)}:{l:m.l}):[];
@@ -404,15 +406,18 @@ function cabin(){
   if(S&&(inMyCar()||home)){const c=comfort();
     if(c.fan){breeze(c.mode==='heat'?620:c.mode==='cool'?1350:950,.03+.035*c.fan);if(c.mode==='cool')breeze(3600,.006*c.fan)}
     if(inMyCar()&&S.cab.win){const w=mood==='lane'?.25:mood==='highway'?1.5:1;breeze(480,.14*w,.05*w,.21);breeze(1700,.07*w,.035*w,.33)}}
-  if(inMyCar()&&S.cab.radio){if(!radioT){radioBar=0;playBar();radioT=setInterval(playBar,BAR*1000)}}else if(radioT){clearInterval(radioT);radioT=0;hushRadio()}
+  const r_=S&&(inMyCar()||home)?comfort().radio||0:0,far=r_>=STATIONS.length?S.fav[r_-STATIONS.length]:null;
+  if(r_&&!far){if(!radioT){radioBar=0;playBar();radioT=setInterval(playBar,BAR*1000)}}else if(radioT){clearInterval(radioT);radioT=0;hushRadio()}
+  if(far&&LIVE)livePlay(far);else if(liveOn)liveOff();
 }
 function breeze(f,g,wob=0,rate=.1){const s=ctx.createBufferSource(),b=ctx.createBiquadFilter(),v=ctx.createGain();s.buffer=noiseBuf;s.loop=true;b.type='bandpass';b.Q.value=.5;b.frequency.value=f;const t=ctx.currentTime;v.gain.setValueAtTime(0,t);v.gain.linearRampToValueAtTime(g,t+.5);s.connect(b);b.connect(v);v.connect(cabG);s.start(0,Math.random()*2);blowing.push(s);
   if(wob){const l=ctx.createOscillator(),lg=ctx.createGain();l.frequency.value=rate;lg.gain.value=wob;l.connect(lg);lg.connect(v.gain);l.start();blowing.push(l)}}
 // The radio makes up its own music, one bar at a time, so there is nothing to download
 const BAR=2.4;let radioG=null;
 function hushRadio(){if(radioG){const g=radioG;g.gain.setTargetAtTime(0,ctx.currentTime,.08);setTimeout(()=>g.disconnect(),600);radioG=null}}
+const CHORDS_=st=>st>0&&st<STATIONS.length;
 function playBar(){
-  if(!ctx||ctx.state!=='running'||document.hidden||!inMyCar())return;const st=S.cab.radio;if(!radioG){radioG=ctx.createGain();radioG.gain.value=.55;radioG.connect(cabG)}
+  if(!ctx||ctx.state!=='running'||document.hidden||!S)return;const st=comfort().radio;if(!CHORDS_(st))return;if(!radioG){radioG=ctx.createGain();radioG.gain.value=.55;radioG.connect(cabG)}
   const bus=radioG,n=radioBar++,note=(b,s)=>b*2**(s/12),chords=[null,[0,-3,5,7],[0,5,0,7],[0,0,5,7],[2,7,0,-3],[0,5,-3,5]][st],c=chords[n%4],root=[0,262,196,220,233,247][st],minor=st===4?(n%4===0||n%4===3):(n%4===1&&(st===1||st===5)),tri=[0,minor?3:4,7],B=BAR/8;
   const P=(at,d,f,g,k='triangle',lp=2600)=>T(at,d,{k,f,g,lp,bus,a:.008}),K=(at,o)=>N(at,o.d||.05,{...o,bus}),scale=[0,2,4,7,9,12,14],mel=()=>note(root*2,scale[Math.floor(R(0,7))]);
   if(st===1){tri.concat(12).forEach((s,i)=>{P(i*B,1.4,note(root/2,c+s),.09,'sine');P((i+4)*B,1.2,note(root/2,c+(s+7)%19),.06,'sine')});for(let i=0;i<4;i++)if(Math.random()<.6)P(i*2*B,1.3,mel(),.1,'sine')}
@@ -426,12 +431,12 @@ const CONTROLS={
    S.win=!S.win;FX.cupboard();bedKey='';ambience();return S.win?(bluffHome()?'You slide the window open. Cool air drifts in, and the waves sound close enough to touch.':'You slide the window open and let the outside in.'):'You slide the window shut.'},
  f(){const c=comfort();c.fan=(c.fan+1)%4;FX.click();return c.fan?`Fan ${FAN[c.fan]}${c.mode==='off'?'':', '+AIR_[c.mode]+' on'}.`:'Fan off.'},
  c(){const c=comfort();c.mode={off:'heat',heat:'cool',cool:'off'}[c.mode];if(c.mode!=='off'&&!c.fan)c.fan=1;if(c.mode==='off')c.fan=0;FX.click();return c.mode==='heat'?`Heater on. Warm air blows in. Fan ${FAN[c.fan]}.`:c.mode==='cool'?`Air conditioner on. Cool air blows in. Fan ${FAN[c.fan]}.`:'Heat and air off.'},
- u(){S.cab.radio=(S.cab.radio+1)%STATIONS.length;FX.click();clearInterval(radioT);radioT=0;hushRadio();return S.cab.radio?`Radio: ${STATIONS[S.cab.radio]}.`:'Radio off.'}};
+ u(){const c=comfort();c.radio=(c.radio+1)%(STATIONS.length+(LIVE?S.fav.length:0));FX.click();clearInterval(radioT);radioT=0;hushRadio();cabKey='';return c.radio?`Radio: ${radioName(c.radio)}.`:'Radio off.'}};
 function control(k){
-  const home=S.place==='home'&&!inCar&&!mood;if(!inMyCar()&&!(home&&k!=='u')){return k==='u'?'The radio is in your car.':'That works in your car or at home.'}
+  const home=S.place==='home'&&!inCar&&!mood;if(!inMyCar()&&!home)return'That works in your car or at home.';
   const m=CONTROLS[k]();cabin();return m;
 }
-const comfortItems=(again)=>{const c=comfort(),car=inMyCar(),it=(t,k)=>({t,f:()=>again(control(k))});return[it(car?(S.cab.win?'Roll the windows up':'Roll the windows down'):(S.win?'Close the window':'Open the window'),'w'),it(`Fan is ${FAN[c.fan]}. Change it`,'f'),it(`Heat and air: ${AIR_[c.mode]}. Change it`,'c'),...(car?[it(`Radio: ${STATIONS[S.cab.radio]}. Change it`,'u')]:[])]};
+const comfortItems=(again)=>{const c=comfort(),car=inMyCar(),it=(t,k)=>({t,f:()=>again(control(k))});return[it(car?(S.cab.win?'Roll the windows up':'Roll the windows down'):(S.win?'Close the window':'Open the window'),'w'),it(`Fan is ${FAN[c.fan]}. Change it`,'f'),it(`Heat and air: ${AIR_[c.mode]}. Change it`,'c'),it(`Radio: ${radioName(c.radio)}. Change it`,'u')]};
 let carOpen=false;
 // Arriving waits while someone is still in the car controls, so the menu never vanishes under them
 const doneWithControls=async()=>{while(carOpen&&!skipping)await wait(300)};
@@ -442,14 +447,14 @@ function carMenu(label){
   const list=()=>[...comfortItems(m=>show(m,list(),{q:false,keep:true,back:back.f,car:true,quick:back.f})),back,{t:'Honk the horn',f:honk},{t:label,f:skip}];
   show(CARHELP,list(),{q:false,back:back.f,car:true,quick:back.f});
 }
-function sitInCar(){
-  FX.cardoor(0,-.2);mood='lane';muffle(true);const b=()=>{FX.cardoor(0,-.2);here()},list=()=>[...comfortItems(m=>show(m,list(),{q:false,keep:true,back:b,quick:b})),{t:'Back, get out of the car',f:b}];
+function sitInCar(again){
+  if(again!==true)FX.cardoor(0,-.2);mood='lane';muffle(true);const b=()=>{FX.cardoor(0,-.2);here()},list=()=>[...comfortItems(m=>show(m,list(),{q:false,keep:true,back:b,quick:b})),...(LIVE?[{t:'Find a real radio station',f:()=>radioFinder(()=>sitInCar(true))}]:[]),{t:'Back, get out of the car',f:b}];
   show(`You sit down in your ${CARS[S.car].n}. ${CARHELP}`,list(),{q:false,back:b,quick:b});
 }
-function homeMenu(){const b=()=>here(),list=()=>[...comfortItems(m=>{save();show(m,list(),{q:false,keep:true,back:b})}),{t:'Back',f:b}];show('Heat, air and windows. On a keyboard, W is the window, F is the fan, and C is heat and air.',list(),{q:false,back:b})}
+function homeMenu(){const b=()=>here(),list=()=>[...comfortItems(m=>{save();show(m,list(),{q:false,keep:true,back:b})}),...(LIVE?[{t:'Find a real radio station',f:()=>radioFinder(homeMenu)}]:[]),{t:'Back',f:b}];show('Heat, air, windows and radio. On a keyboard, W is the window, F is the fan, C is heat and air, and U is the radio.',list(),{q:false,back:b})}
 const hub_=()=>S?hub():'';
 const scenery=()=>mood||(!S?'dock':W?.job==='cashier'?'store':W?.job==='pump'?'gas':W&&GIGS[W.job]?GIGS[W.job].mood||GIGS[W.job].at:W?hub():S.place);
-const LOUD={boat:2.2,shelter:3.6,family:3.4,party:2.2,highway:1.6,lane:1.6,rest:4.2,diner:4,pickle:5,comet:5,agency:4,flowers:4,library:4,route:2.1,park:2.4,beach:2.3,pigeon:2.3,brag:2.6,mall:3,hard:3,woods:2.6,caves:4,lot:1.8,home:1.4,street:2.1,gas:1.9,store:4.5,market:3.4,bank:2.8,garage:2.8,airport:3,station:2.8,cabin:1.3,train:1.3};
+const LOUD={tv:1,boat:2.2,shelter:3.6,family:3.4,party:2.2,highway:1.6,lane:1.6,rest:4.2,diner:4,pickle:5,comet:5,agency:4,flowers:4,library:4,route:2.1,park:2.4,beach:2.3,pigeon:2.3,brag:2.6,mall:3,hard:3,woods:2.6,caves:4,lot:1.8,home:1.4,street:2.1,gas:1.9,store:4.5,market:3.4,bank:2.8,garage:2.8,airport:3,station:2.8,cabin:1.3,train:1.3};
 const setAmb=()=>{if(ctx)amb.gain.setTargetAtTime(prefs.amb/10*(!inCar?1:inMyCar()&&S.cab.win?1.15:.4)*(LOUD[scenery()]||(PLACES[scenery()]?.city?1.8:1)),ctx.currentTime,.05)};
 const ROOMS={shelter:1,family:.6,rest:.7,diner:.7,pickle:.6,comet:.6,agency:.8,flowers:.5,library:1.2,bath:1.7,mall:1.4,hard:.8,caves:2.4,home:.5,store:.6,market:.8,bank:1.3,garage:.8,airport:1.3,station:1.5,cabin:.15,train:.15};
 function ambience(force){
@@ -593,7 +598,7 @@ const tell=t=>{if(!skipping)say(t)};
 const PLACES={
   home:{get name(){return 'Your '+homeWord()},indoor:true,floor:'wood',get where(){return 'your '+homeWord()},far:5,
     look:()=>bluffHome()?`Your house on the bluff. ${S.win?'The window is open, and the sound of the ocean fills the room.':'The ocean murmurs beyond the glass, and the kitchen clock is ticking.'}`:(S.home==='bend'?`Your ${homeWord()}. `:`Your ${homeWord()} in ${CITIES[S.home].n}. `)+(night()?'The street is quiet outside and the kitchen clock is ticking.':'Daylight in the window and a clock ticking in the kitchen.'),
-    menu:()=>[{t:hour()>=18||hour()<6||S.energy<40?'Go to bed':'Take a nap',f:()=>bed_()},{t:'Cook at the stove',f:cook},{t:'Open the fridge',f:()=>storage('fridge')},{t:'Open the pantry',f:()=>storage('pantry')},{t:'Go to the bathroom to wash up',f:bathroom},{t:'Change your clothes',f:closet},{t:'Heat, air and windows',f:homeMenu},...(S.things.length?[{t:'Use something in your home',f:useThings}]:[]),...(S.rent?[{t:'Pay the rent, '+cents(S.rent),f:rent}]:[])]},
+    menu:()=>[{t:hour()>=18||hour()<6||S.energy<40?'Go to bed':'Take a nap',f:()=>bed_()},{t:'Cook at the stove',f:cook},{t:'Open the fridge',f:()=>storage('fridge')},{t:'Open the pantry',f:()=>storage('pantry')},{t:'Go to the bathroom to wash up',f:bathroom},{t:'Change your clothes',f:closet},{t:'Watch television',f:tvMenu},{t:'Heat, air, windows and radio',f:homeMenu},...(S.things.length?[{t:'Use something in your home',f:useThings}]:[]),...(S.rent?[{t:'Pay the rent, '+cents(S.rent),f:rent}]:[])]},
   street:{name:'Main Street',floor:'pavement',where:'Main Street',far:0,
     look:()=>night()?'Main Street. The shop lights are low and crickets are out.':'Main Street. A few cars roll by. Everything in town is close to here.',menu:()=>[...(carHere()?[{t:'Drive for rideshare in your car',f:()=>startShift('ride')}]:[]),{t:'Drive a truck to another city',f:truckMenu},waterItem(),...(carHere()?[{t:'Travel out of town',f:travelMenu}]:[])]},
   gas:{get name(){return local().gas},floor:'pavement',where:'the gas station',far:10,
@@ -1940,7 +1945,7 @@ function roadSounds(){
     one('Bumps in the road',()=>{for(let i=0;i<4;i++)FX.bump(i*1.1,R(.6,1))},'Little dips you feel while driving.'),one('Rumble strip',()=>FX.rumble(),'You hear this if you drive on the highway while you are sleepy.'),{t:'Back',f:b}],{q:false,back:b});
 }
 function help(){
-  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a job agency, places to eat, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. B goes back from any menu that has a Back choice. Your mailbox is at home, and holiday celebrations show up downtown, or on Main Street in Cedar Bend. If you miss one, it waits for you. In a car or truck, H honks the horn. In your car, W rolls the windows up and down, F changes the fan, C switches between heat and air conditioning, and U changes the radio station. W, F and C work at home, too. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, wash up in the bathroom at home, eat, sleep, and pay the rent once a week. The bank keeps your savings, can pay the rent for you, and gives home loans with no interest. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run from Sacramento all the way to Detroit, and buses run between all the cities, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Some passengers like to talk, and a friendly answer earns a little extra tip. You can make them quiet in the settings. Your game saves by itself. To start over for good, choose Delete a saved game in the settings or on the title screen.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
+  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a job agency, places to eat, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. B goes back from any menu that has a Back choice. Your mailbox is at home, and holiday celebrations show up downtown, or on Main Street in Cedar Bend. If you miss one, it waits for you. In a car or truck, H honks the horn. In your car, W rolls the windows up and down, F changes the fan, C switches between heat and air conditioning, and U changes the radio station. W, F, C and U work at home, too. Every home has a television. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, wash up in the bathroom at home, eat, sleep, and pay the rent once a week. The bank keeps your savings, can pay the rent for you, and gives home loans with no interest. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run from Sacramento all the way to Detroit, and buses run between all the cities, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Some passengers like to talk, and a friendly answer earns a little extra tip. You can make them quiet in the settings. Your game saves by itself. To start over for good, choose Delete a saved game in the settings or on the title screen.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
 }
 
 // ---------- saving: on this phone, and a private copy in the player's Claude account ----------
@@ -2017,9 +2022,149 @@ function sureDelete(d){
 const savedWhere=()=>cloud.state==='on'?'Your game saves by itself, on this device and in your Claude account.':'Your game saves by itself on this device.';
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S)push()});
 
+// ---------- real radio stations, in the copy of the game that lives on the web ----------
+// Claude blocks sound from other sites, so there only the game's own music plays
+const LIVE=!window.claude&&/^https?:$/.test(location.protocol);
+let live=null,liveOn='',liveT=0;
+const HUSH='data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
+const liveEl=()=>{if(!live){live=new Audio();live.preload='none';live.onplaying=()=>clearTimeout(liveT);live.onerror=()=>{if(liveOn)liveFail()}}return live};
+// Phones only let a player start sound that began with a tap, so the first tap wakes the radio up
+if(LIVE)for(const k of['click','keydown'])document.addEventListener(k,function wake(){if(!S?.fav?.length||live)return;const a=liveEl();a.src=HUSH;a.play().catch(()=>{})},true);
+function liveFail(){clearTimeout(liveT);const n=liveOn;liveOff();if(S){for(const c of[S.cab,S.house])if(c.radio>=STATIONS.length&&S.fav[c.radio-STATIONS.length]?.n===n)c.radio=0}cabin();if(n)say(`${n} is not answering right now. Try another station.`)}
+function liveOff(){clearTimeout(liveT);liveOn='';if(live){live.pause();live.removeAttribute('src');live.load()}}
+function livePlay(f){if(liveOn===f.n)return;const a=liveEl();clearTimeout(liveT);liveOn='';a.src=f.u;a.volume=clamp(prefs.sfx/10*.6,0,1);liveOn=f.n;a.play().catch(e=>{if(liveOn===f.n&&e.name!=='AbortError')liveFail()});liveT=setTimeout(()=>{if(liveOn===f.n&&a.readyState<3)liveFail()},15000);
+  if(f.id)ask_('/json/url/'+encodeURIComponent(f.id)).catch(()=>{})}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(liveOn)liveOff()}else if(S){cabKey='';cabin()}});
+// The free Radio Browser directory. If one of its computers is busy, try the next
+async function ask_(path){let err;for(const h of['all','de1','fi1','de2']){try{const r=await fetch(`https://${h}.api.radio-browser.info${path}`,{signal:AbortSignal.timeout?.(8000)});if(r.ok)return await r.json()}catch(e){err=e}}throw err||Error('no answer')}
+const hlsOk=()=>!!liveEl().canPlayType('application/vnd.apple.mpegurl');
+async function findStations(qs){
+  const got=await Promise.allSettled(qs.map(q=>ask_('/json/stations/search?'+new URLSearchParams({...q,hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'30'})))),seen=new Set(),out=[];
+  if(got.every(g=>g.status==='rejected'))throw Error('no answer');
+  for(const g of got)for(const s of g.value||[]){const n=String(s.name||'').replace(/\s+/g,' ').trim().slice(0,60),u=String(s.url_resolved||s.url||''),k=n.toLowerCase();if(!n||!u.startsWith('https://')||u.length>600||seen.has(k)||(s.hls&&!hlsOk()))continue;seen.add(k);out.push({n,u,id:String(s.stationuuid||'').slice(0,40),w:[s.state,String(s.tags||'').split(',')[0]].filter(Boolean).join(', ').slice(0,60)})}
+  return out.slice(0,25);
+}
+const KLIX={n:'Kool 96.5 KLIX',u:'https://live.amperwave.net/direct/townsquare-klixfmaac-ibc3',id:'',w:'Twin Falls, Idaho, hits from the 80s and 90s'};
+function radioFinder(back){
+  const st=CITIES[cityOf()].st||'Idaho',go=(label,qs,extra)=>({t:label,f:()=>stationList(label,qs,back,extra)});
+  show('Find a real radio station. These play over the internet, so they use data. You can keep up to eight on your radio.',[{t:'Search by name, call letters or state',f:()=>stationSearch(back)},
+   go('KLIX, Kool 96.5 in Twin Falls',[{name:'KLIX'},{name:'Kool 96.5'}],[KLIX]),go(`Stations in ${st}`,[{state:st,countrycode:'US'}]),
+   ...[['Hits of the 80s','80s'],['Hits of the 90s','90s'],['Oldies','oldies'],['Country','country'],['News','news'],['Classical','classical'],['Jazz','jazz']].map(x=>go(x[0],[{tag:x[1],countrycode:'US'}])),
+   ...(S.fav.length?[{t:'Take a station off your radio',f:()=>dropStation(back)}]:[]),{t:'Back',f:back}],{q:false,back});
+}
+function stationSearch(back){
+  const b=()=>radioFinder(back),f=field('input','sta','Name, call letters or state'),go=()=>{const v=$('sta').value.trim().slice(0,40);if(!v){say('Type a name first.');return}stationList(`Results for ${v}`,[{name:v},{state:v,countrycode:'US'}],back)};
+  f[1].onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();go()}};show('What station are you looking for?',[{t:'Search',f:go},{t:'Back',f:b}],{q:false,form:f,back:b});
+}
+let finding=0;
+async function stationList(title_,qs,back,extra=[]){
+  const me_=++finding,b=()=>{finding++;liveOff();cabKey='';cabin();radioFinder(back)};show('Looking for stations. One moment.',[{t:'Back',f:b}],{q:false,back:b});
+  let l;try{l=await findStations(qs)}catch(e){l=extra.length?[]:null}if(me_!==finding)return;
+  if(l)for(const x of extra)if(!l.some(s=>/klix|kool 96\.5/i.test(s.n)))l.unshift(x);
+  if(!l){show('The station directory is not answering. Check your internet connection, or try again in a little while.',[{t:'Back',f:b}],{q:false,back:b});return}
+  const list=(m,at)=>show(m,[...l.map((s,i)=>({t:`${s.n}${s.w?', '+s.w:''}`,f:()=>tryStation(s,()=>list(title_+'.',i),back)})),{t:'Back',f:b}],{q:false,back:b,at});
+  list(l.length?`${title_}. ${count(l.length,'station','stations')}. Choose one to listen.`:`${title_}. Nothing turned up. Try a different spelling, or just the call letters.`);
+}
+function tryStation(s,list,back){
+  liveOff();livePlay(s);const b=()=>{liveOff();cabKey='';cabin();list()},have=S.fav.some(f=>f.u===s.u);
+  show(`Tuning in ${s.n}. It can take a few seconds.`,[...(have?[]:[{t:'Keep this station on your radio',f:()=>{if(S.fav.length>=8){say('Your radio holds eight stations. Take one off first.');return}S.fav.push({n:s.n,u:s.u,id:s.id});comfort().radio=STATIONS.length+S.fav.length-1;save();cabKey='';cabin();FX.good();show(`${s.n} is on your radio now, in the car and at home. Press U to change stations.`,[{t:'Find another station',f:()=>radioFinder(back)},{t:'Done',f:back}],{q:false,back})}}]),{t:'Back to the list',f:b}],{q:false,back:b});
+}
+function dropStation(back){const b=()=>radioFinder(back);show('Which station would you like to take off?',[...S.fav.map((f,i)=>({t:f.n,f:()=>{S.fav.splice(i,1);S.cab.radio=S.house.radio=0;save();cabin();FX.click();S.fav.length?dropStation(back):b()}})),{t:'Back',f:b}],{q:false,back:b})}
+const radioName=r=>r<STATIONS.length?STATIONS[r]:S.fav[r-STATIONS.length]?.n||'Off';
+
+// ---------- television ----------
+Object.assign(SONG,{
+ tvnews:'G4 .5 G4 .5 C5 1 G4 .5 E5 1.5 D5 .5 C5 .5 D5 .5 G5 2',
+ tvcook:'C5 .5 E5 .5 G5 .5 E5 .5 A5 .5 G5 .5 E5 1 D5 .5 F5 .5 A5 .5 F5 .5 G5 .5 D5 .5 C5 1',
+ tvmyst:'A3 2 C4 1 B3 1 A3 2 E4 2 D#4 1 E4 1 C4 2 A3 4',
+ tvquiz:'C5 .5 C5 .5 C5 .5 E5 .5 G5 1 E5 .5 G5 .5 C6 2',
+ tvtoon:'G5 .5 E5 .5 C5 .5 E5 .5 G5 .5 G5 .5 G5 1 A5 .5 F5 .5 D5 .5 F5 .5 A5 1 B5 .5 C6 1.5'});
+const laugh=(g=1)=>{for(let i=0;i<9;i++){const f=R(230,520),at=R(0,.5),p=R(-.8,.8);for(let j=0;j<6;j++)T(at+j*.16,.1,{k:'sawtooth',f:f*(1.15-j*.04),f2:f*(.95-j*.04),g:.022*g,lp:1500,a:.02,p})}};
+const buzz=()=>{T(0,.7,{k:'sawtooth',f:130,g:.14,lp:900});T(0,.7,{k:'square',f:98,g:.06,lp:700})};
+const thunder=()=>{N(0,4,{k:'lowpass',f:220,f2:70,g:1.1,a:.15});N(.5,3,{k:'lowpass',f:140,g:.8,a:.3})};
+const creak=()=>T(0,1.3,{k:'sawtooth',f:140,f2:270,g:.05,lp:1300,a:.25});
+const foghorn=()=>{T(0,2.6,{k:'sawtooth',f:92,g:.17,lp:330,a:.35});T(0,2.6,{f:46,g:.15,a:.35})};
+const zip=(a=400,b=1900)=>T(0,.5,{k:'triangle',f:a,f2:b,g:.11,a:.03}),bonk=()=>{T(0,.3,{f:520,f2:150,g:.25});N(0,.06,{k:'lowpass',f:900,g:1})};
+const crash=()=>{for(let i=0;i<9;i++)N(i*.06,.3,{k:'highpass',f:R(900,2800),g:.28,p:R(-.5,.5)});FX.thud()};
+const TVFX={laugh:()=>laugh(),clap:()=>cheer(0,.6),sizzle:()=>FX.sizzle(0,4),chop:()=>{for(let i=0;i<9;i++)N(i*.16,.05,{f:900,q:2,g:.7})},crash:()=>crash(),beep:()=>{for(let i=0;i<5;i++)T(i*.35,.2,{k:'square',f:2900,g:.03})},ding:()=>FX.ding(),pour:()=>FX.nozzle?.(),thunder:()=>thunder(),creak:()=>creak(),horn:()=>foghorn(),wave:()=>{FX.wave(.8,-.3);FX.gull(1.4,.5)},steps:()=>{for(let i=0;i<7;i++)FX.step(i*.55,'wood',i%2)},knock:()=>{for(let i=0;i<3;i++)N(i*.3,.08,{k:'lowpass',f:600,g:1.3})},paper:()=>FX.page(),bell:()=>bell(0,392,.14,0),wind:()=>N(0,5,{f:420,m:800,f2:380,q:1.4,g:.35,a:1.5}),click:()=>FX.click(),zip:()=>zip(),fall:()=>zip(1800,260),bonk:()=>bonk(),bark:()=>FX.bark(),moo:()=>FX.moo(),meow:()=>meow(),giggle:()=>{giggle();giggle(.8)},whoosh:()=>FX.whoosh(),type:()=>{for(let i=0;i<12;i++)N(i*.11,.03,{f:2300,q:2,g:.25})},engine:()=>FX.ignition(),quack:()=>{for(let i=0;i<3;i++)T(i*.25,.14,{k:'sawtooth',f:420,f2:300,g:.1,lp:1400,a:.01})},chug:()=>{for(let i=0;i<12;i++)N(i*.22,.12,{k:'lowpass',f:900,g:.6})},boing:()=>{for(let i=0;i<4;i++)T(i*.14,.16,{k:'triangle',f:220+i*40,f2:420+i*60,g:.12})}};
+// Who is talking: the name that is read out, and the pitch and speed for the phone's own voices
+const CAST={n:['',1,1],dana:['Dana Brooks',1.05,1.05],walt:['Walt',.75,1],beau:['Chef Beau',.8,1.08],pearl:['Grandma Pearl',1.3,.9],ines:['Ines',1.1,1],keeper:['The keeper',.6,.88],tom:['Tom',.9,1],host:['Skip Sunday',1,1.15],waffle:['Captain Waffle',1.5,1.1],bean:['Bean the duck',1.9,1.15],cow:['The cow',.5,.85],ad:['',1.15,1.15]};
+const COOK=[['Soup of the day',[['beau','Welcome to Burnt to Perfection, the only cooking show with its own fire truck! Today, we make soup.','clap'],['beau','First, chop an onion. I am not crying. It is the onion.','chop'],['pearl','That is a potato, dear.','laugh'],['beau','Into the pot it goes! Now, a pinch of salt.','pour'],['pearl','That was the whole box.','laugh'],['beau','Grandma, please. I am a professional. Is something burning?','beep'],['pearl','It is soup, Beau. How did you burn soup?','laugh'],['beau','And there we have it, folks! Crunchy soup. Goodnight!','clap']]],
+ ['The tower of pancakes',[['beau','Today on Burnt to Perfection, we go for the record. One hundred pancakes, in one stack!','clap'],['beau','Here goes number ninety-seven. Nobody breathe.','sizzle'],['pearl','Ah, ah, ah.',''],['beau','Grandma, no! Do not sneeze!',''],['pearl','Choo!','crash'],['beau','It is raining pancakes! There is one on the ceiling!','laugh'],['pearl','Well, leave it there. That one can be for tomorrow.','laugh'],['beau','Ninety-seven pancakes, and every one is wearing my kitchen. Goodnight, everybody!','clap']]],
+ ['A very fancy sandwich',[['beau','Tonight is a fancy night on Burnt to Perfection. I am wearing my good apron.','clap'],['beau','We begin with the finest bread, sliced by hand.','chop'],['pearl','You sliced the cutting board, too.','laugh'],['beau','That is called texture, Grandma. Now, a little cheese, and into the toaster, sideways.','click'],['pearl','Beau, the toaster is making a noise.','beep'],['beau','That is the sound of flavor!','whoosh'],['pearl','The sandwich just flew out the window.','laugh'],['beau','Then dinner is served! In the yard. Goodnight!','clap']]],
+ ["Grandma's turn",[['beau','My doctor says I need a rest, so tonight, Grandma Pearl is the chef!','clap'],['pearl','Thank you, dear. Tonight I am making my apple pie. Sit down and do not touch anything.','chop'],['beau','What does this button do?',''],['pearl','Beau.',''],['beau','It was the blender. I found the blender.','crash'],['pearl','The pie is out, and it is perfect. Golden on top, with cinnamon and butter.','ding'],['beau','Nothing burned. Nothing even smoked! Is this legal?','laugh'],['pearl','That is what happens when you read the recipe, sweetheart. Goodnight, everyone.','clap']]]];
+const MYST=[[['n','The storm came in fast the night Ines Hart reached the lighthouse at Gull Point.','thunder'],['n','Nobody had lived there for thirty years. So why was the light on?','horn'],['ines','Hello? I am from the historical society. Is anyone here?','knock'],['n','The door swung open by itself.','creak'],['n','On the table sat a cup of tea. Ines touched it. It was still warm.',''],['ines','Somebody was just here.','steps'],['n','And high above her, on the spiral stairs, a footstep answered.','steps']],
+ [['n','Ines climbed toward the sound, one hand on the cold stone wall.','steps'],['ines','I am not here to cause any trouble!','wind'],['n','At the top, the lamp room was empty. But the great brass clock was ticking, and it was freshly oiled.','click'],['n','Under the clock lay a logbook. The last page was dated that very morning.','paper'],['ines','Seas rough. Light steady. She will come tonight.',''],['n','Ines read it twice. She had not told anyone she was coming.','thunder']],
+ [['n','Morning came gray and quiet. Ines walked down to the village for answers.','wave'],['tom','The lighthouse? Nobody goes up there, miss. Not since old Keeper Finch sailed out and never came back.',''],['ines','Then who is keeping the light on?',''],['tom','We all see it. We just do not talk about it.','bell'],['n','He slid something across the counter. It was a small brass key with a gull on the handle.','click'],['tom','Finch left this with my father. He said to give it to the first person who asked the right question.','']],
+ [['n','The key did not fit the front door. It did not fit the lamp room, or the cellar.','click'],['n','Then Ines noticed the clock. Just below the six was a tiny keyhole, shaped like a gull.','click'],['n','The key turned. Something heavy rolled inside the wall.','creak'],['n','Behind the clock was a narrow stairway, going down, and down, and down.','steps'],['ines','I can hear the sea. It is right underneath me.','wave'],['n','And then she heard something else. Somebody was humming.','']],
+ [['n','At the bottom was a hidden cove, with a little boat tied up, and a lantern burning.','wave'],['keeper','You took your time. I have been making two cups of tea every night for a month.',''],['ines','Keeper Finch? Everyone thinks you were lost at sea!',''],['keeper','I let them think so. There is a reef out there that is on no map. Every ship that trusted the map was wrecked.','horn'],['keeper','I told them. Nobody would listen. So I stayed, and I kept the light where it needed to be.','thunder'],['ines','Thirty years, all alone?',''],['keeper','Not one ship lost, miss. Not one.','']],
+ [['n','Ines carried the logbook to the capital herself, all thirty years of it.','paper'],['n','By spring, there was a new map, and the reef was on it. They named it Finch Reef.','bell'],['n','The whole village climbed the hill the day the old keeper came home.','clap'],['tom','We saw your light every night, sir. We should have said thank you a long time ago.',''],['keeper','You just did, son.',''],['ines','There is one thing I never worked out. How did you know I was coming?',''],['keeper','I did not. I wrote that line every single morning. One day, it had to be true.','horn'],['n','The lighthouse at Gull Point still shines. And there are always two cups on the table. The end.','']]];
+const TOON=[['The stolen moon',[['n','It is time for Captain Waffle, the flying dog!','bark'],['waffle','Great biscuits, Bean! The moon is missing!','zip'],['bean','Did you look behind the couch?','quack'],['waffle','To the sky! Ready, set, flap those ears!','whoosh'],['cow','Oh. Hello. Were you using this?','moo'],['waffle','Cow! Why do you have the moon?',''],['cow','I jumped over it. It got stuck on my horn.','giggle'],['waffle','Hold still. One, two, three, pull!','boing'],['n','The moon popped free, bounced twice, and rolled right back to its place in the sky.','bonk'],['bean','It was not behind the couch.','quack']]],
+ ['The runaway train',[['n','Captain Waffle, the flying dog, in The Runaway Train!','bark'],['bean','Captain! That train has no driver, and it is headed for the pudding factory!','chug'],['waffle','Not the pudding! Hang on to my tail!','whoosh'],['waffle','I will pull the brake. Which one is the brake?',''],['bean','It is the one that says brake.','quack'],['waffle','I am a dog, Bean. I cannot read.','giggle'],['n','Bean pulled the lever with his beak. The train squealed, and slid, and stopped.','fall'],['n','It stopped one inch from the pudding. And then it sneezed.','bonk'],['waffle','Well. I hope everybody likes chocolate.','giggle']]],
+ ['The very loud hiccup',[['n','Captain Waffle, the flying dog, has a problem today.','bark'],['waffle','Bean, I have the, hic! I have the hiccups!','boing'],['bean','Every time you hiccup, you fly backward!','fall'],['waffle','Hic! Not again!','boing'],['cow','Have you tried drinking water upside down?','moo'],['waffle','That only made me, hic! Wet.','bonk'],['bean','I know! Captain, look behind you. It is a bath!','quack'],['waffle','A bath? Where? No!','zip'],['n','Captain Waffle was so scared that his hiccups ran away, and they never came back.','giggle'],['cow','Hic.','moo']]],
+ ['Bean learns to fly',[['n','Captain Waffle, the flying dog! And today, Bean the duck.','bark'],['bean','Captain, I have a secret. I am a duck, and I am scared to fly.','quack'],['waffle','That is all right, Bean. I am a dog, and I was scared of the vacuum.','giggle'],['waffle','We will go together. Just a tiny hop.','boing'],['bean','That was a hop! I did a hop!','quack'],['waffle','Now a bigger one. I am right here next to you.','whoosh'],['n','Up they went, over the fence, over the barn, and over the cow.','zip'],['cow','Nice flying, duck.','moo'],['bean','I am still a little scared.',''],['waffle','Me too. But look how high we are!','giggle']]]];
+const QUIZ=[['Which animal sleeps standing up?',['A horse','A hamster','A seal']],['What do bees make?',['Honey','Maple syrup','Peanut butter']],['Which one is a planet?',['Saturn','Sahara','Salmon']],['What is a baby kangaroo called?',['A joey','A cub','A kid']],['Which instrument has black and white keys?',['A piano','A trumpet','A drum']],['What do you call frozen rain that falls in balls of ice?',['Hail','Fog','Dew']],['Which state is famous for its potatoes?',['Idaho','Hawaii','Florida']],['Where does a beaver live?',['In a lodge','In a nest','In a hive']],
+ ['Which bird can turn its head almost all the way around?',['An owl','A chicken','A penguin']],['What is the largest animal on Earth?',['The blue whale','The elephant','The giraffe']],['What is bread dough waiting for when it sits in a warm place?',['To rise','To freeze','To melt']],['Which one grows underground?',['A carrot','A cherry','A pumpkin']],['What did Alexander Graham Bell help invent?',['The telephone','The toaster','The bicycle']],['Which ocean is next to California?',['The Pacific','The Atlantic','The Arctic']],['How does a cat land when it falls?',['Usually on its feet','Usually on its tail','Usually on its nose']],['What do caterpillars turn into?',['Butterflies or moths','Beetles or ants','Bees or wasps']],
+ ['Which cheese has holes in it?',['Swiss','Cream cheese','Parmesan']],['What does a lighthouse do?',['It warns ships','It grows plants','It sells lamps']],['Which one is a musical group of four?',['A quartet','A trio','A duet']],['What is the tallest kind of tree?',['The coast redwood','The apple tree','The dogwood']],['What language is spoken most in Brazil?',['Portuguese','Spanish','French']],['Which part of the day comes just before sunrise?',['Dawn','Dusk','Noon']],['What is popcorn made from?',['Corn kernels','Rice grains','Oat flakes']],['Which animal is known for building dams?',['The beaver','The badger','The raccoon']]];
+const ODD=['A goose has taken over the parking lot at the market, and says it will not be leaving.','A man returned a library book that was forty-one years late. The librarian gave him a cookie.','The big clock downtown was five minutes slow all week. Nobody noticed, because everyone was late.','A bakery made a cinnamon roll as big as a car tire. It was gone by noon.','A cow walked through the car wash this morning. Witnesses say that she looked wonderful.','Somebody has been leaving knitted hats on all of the fire hydrants. Nobody is complaining.','A parrot called the fire department to report that it wanted a cracker. They brought one.','The high school band got lost on the way to the parade, and put on a lovely concert at the gas station.','A lost teddy bear rode the bus all day before he was found. He had the window seat.','Two neighbors have ended their long fight over a fence. They took it down and put in a garden.','A squirrel turned off the lights on the whole north side. He is fine, and he is sorry.','The mayor tried to cut a ribbon with very big scissors, and cut his tie instead.'],
+ SPORT=['In sports, the local softball team lost by only eleven runs. Their coach calls it their best game yet.','In sports, the turtle race has entered its third day. It is still too close to call.','In sports, a bowler rolled a perfect game, and then dropped the ball on his sandwich.','In sports, the swim meet was rained out. We have some questions about that.','In sports, the town tug of war ended in a tie when the rope gave up first.'],
+ ADS=['This show is brought to you by the Happy Pickle. If your pickle is not happy, neither are we.','Tired of socks with holes? Try new Hole-Free Socks! They only have the one hole, where your foot goes in.','Come on down to Big Lou\'s Mattresses. Big Lou has been asleep since Tuesday. That is how good they are.','Taco Comet! Our tacos are out of this world, and our parking lot is right next to the bank.','Do you have a goose in your parking lot? Call Goose Be Gone. Please. The goose has our phone.'];
+// Says one line, either through the screen reader or with the phone's own voices, and waits until it is done
+const canTalk=()=>'speechSynthesis'in window&&typeof SpeechSynthesisUtterance==='function';
+async function line(who,text){
+  const c=CAST[who]||CAST.n,full_=c[0]?`${c[0]}: ${text}`:text;if(skipping)return;
+  if(prefs.voices&&canTalk()){
+    lastSaid=full_;const ok=await new Promise(res=>{let begun=false;const u=new SpeechSynthesisUtterance(text),w={r:()=>{speechSynthesis.cancel();res(true)},id:0},end=v=>{clearTimeout(t1);clearTimeout(t2);if(waiters.includes(w)){waiters=waiters.filter(x=>x!==w);res(v)}};
+      const all=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('en')&&v.localService!==false),names=Object.keys(CAST);if(all.length)u.voice=all[names.indexOf(who)%Math.min(all.length,6)];u.lang='en-US';u.pitch=c[1];u.rate=c[2];
+      const t1=setTimeout(()=>{if(!begun){speechSynthesis.cancel();end(false)}},3000),t2=setTimeout(()=>end(true),4000+text.length*130);waiters.push(w);u.onstart=()=>begun=true;u.onend=()=>end(true);u.onerror=()=>end(begun);speechSynthesis.cancel();speechSynthesis.speak(u)});
+    if(ok){await wait(350);return}}
+  tell(full_);await wait(900+full_.length*[95,72,55][prefs.tvpace??1]);
+}
+async function beats(a){for(const[who,t,fx]of a){await line(who,t);if(fx&&!skipping){TVFX[fx]?.();await wait(fx==='click'||fx==='bonk'||fx==='ding'?1100:fx==='giggle'||fx==='laugh'||fx==='boing'||fx==='zip'||fx==='fall'||fx==='quack'||fx==='bark'?1700:2700)}}}
+const nextHoliday=()=>{const t=iso(new Date()),y=new Date().getFullYear();return[y,y+1].flatMap(Y=>Object.keys(HOLIDAY).map(k=>({k,a:holSpan(k,Y)[0]}))).filter(x=>x.a>t).sort((p,q)=>p.a<q.a?-1:1)[0]};
+function newsLines(){
+  const c=CITIES[cityOf()].n,d=day(),h=nextHoliday(),days=Math.round((new Date(h.a+'T12:00')-new Date(iso(new Date())+'T12:00'))/864e5),me_=[],cap_=S.name;
+  if(S.hauls)me_.push(`On the roads, driver ${cap_} has now delivered ${count(S.hauls,'big load','big loads')} from city to city. We hear the children on the school bus are big fans.`);
+  if(S.caught>4)me_.push(`Down at the water, ${cap_} has caught ${S.caught} fish so far. The fish have asked us for a comment, and then for a head start.`);
+  if(S.kids.length)me_.push(`And we send our warmest wishes to ${cap_} and ${famNames(S.kids)}. What a lovely family!`);
+  if(S.pets.length)me_.push(`In pet news, neighbors say that ${pick(S.pets).n} is the best-behaved animal on the street. ${pick(S.pets).n} could not be reached. It was nap time.`);
+  if(S.shifts>9)me_.push(`Hard worker of the week is ${cap_}, with ${S.shifts} shifts on the job. Somebody get that worker a cup of coffee!`);
+  const mine=me_.length?[['dana',me_[d%me_.length],'type']]:[];
+  return[['dana',`Good ${hour()<12?'morning':hour()<18?'afternoon':'evening'}, ${c}. I am Dana Brooks, and this is the ${DAYS[(d-1)%7]} news.`,'type'],['dana',ODD[(d*5)%ODD.length],''],['dana',ODD[(d*5+3)%ODD.length],''],...mine,['dana','Now here is Walt with the weather. Walt?',''],['walt',`Thank you, Dana. It is ${wx()} out there today, and tomorrow looks ${wx(cityOf(),d+1)}. I looked out the window to be sure.`,wx()==='rainy'?'thunder':wx()==='breezy'?'wind':''],['dana',SPORT[d%SPORT.length],'clap'],['dana',`Mark your calendars, everyone. ${cap(HOLIDAY[h.k].n)} is ${days===1?'tomorrow':`only ${days} days away`}.`,''],['dana','That is the news. Be kind to each other, and have a good night.','']];
+}
+const TV=[['The news','tvnews','brass',.3,()=>newsLines()],['Burnt to Perfection, a cooking show','tvcook','fiddle',.34,()=>COOK[S.tv.cook++%COOK.length][1]],
+ ['The Lighthouse at Gull Point, a mystery','tvmyst','strings',.5,null],['Ring That Bell, a game show','tvquiz','brass',.3,null],['Captain Waffle, a cartoon','tvtoon','box',.26,()=>TOON[S.tv.toon++%TOON.length][1]]];
+const tvOff=()=>{if(canTalk())speechSynthesis.cancel();FX.click();here('You turn off the TV.')};
+function tvMenu(msg){
+  mood='tv';ambience();const b=tvOff,p=S.tv.part%MYST.length;
+  show(typeof msg==='string'?msg:'You sink into the couch and pick up the remote. What would you like to watch?',[...TV.map((t,i)=>({t:i===2?`${t[0]}, part ${p+1} of ${MYST.length}`:t[0],f:()=>watch(i)})),
+   ...(S.tv.part?[{t:'Start the mystery over from part 1',f:()=>{S.tv.part=0;save();watch(2)}}]:[]),
+   ...(canTalk()?[{t:prefs.voices?'The phone or computer does the voices. Use my screen reader':'My screen reader reads the shows. Try the built-in voices',f:()=>{prefs.voices=!prefs.voices;store.set(PREF,prefs);if(prefs.voices)line('beau','Hello! This is how I sound.');tvMenu(prefs.voices?'The built-in voices will act out the shows.':'Your screen reader will read the shows.')}}]:[]),
+   ...(prefs.voices?[]:[{t:`Reading time between lines: ${['long','medium','short'][prefs.tvpace??1]}. Change it`,f:()=>{prefs.tvpace=((prefs.tvpace??1)+1)%3;store.set(PREF,prefs);tvMenu(`Reading time is ${['long','medium','short'][prefs.tvpace]} now.`)}}]),
+   {t:'Turn off the TV',f:b}],{q:false,back:b});
+}
+async function theme(i,g){const[,k,v,beat]=TV[i];const d=song(k,v,beat);if(i===3||i===0)drums(0,Math.round(d/beat/1.5),beat*1.5);await wait(d*1000+300)}
+async function watch(i){
+  if(i===3)return quiz();const who=S.kids.length||S.pets.length?` ${famNames([...S.kids,...S.pets].slice(0,3))} ${[...S.kids,...S.pets].length>1?'pile':'piles'} onto the couch next to you.`:'',part=S.tv.part%MYST.length,name=TV[i][0].split(',')[0];let done=false;
+  await scene(`${i===2?`${name}. Part ${part+1}.`:`${name} is on.`}${who}`,'Stop watching',async()=>{FX.click();await wait(1800+who.length*55);await theme(i);await beats(i===2?MYST[part]:TV[i][4]());if(!skipping&&i!==2&&Math.random()<.6){await wait(500);bell(0,880,.05,0);await line('ad',pick(ADS))}if(!skipping)await theme(i);done=!skipping});
+  if(canTalk())speechSynthesis.cancel();if(done){pass(30);S.energy=clamp(S.energy+4,0,100);if(i===2)S.tv.part=part+1;if(i===4)S.kids.forEach(k=>{k.love=Math.min(100,k.love+2)})}save();
+  tvMenu(!done?'You stop watching. What else is on?':i===2?part+1<MYST.length?'To be continued! What would you like to watch now?':'What a good ending. What would you like to watch now?':i===4&&S.kids.length?`${S.kids[0].n} wants to see another one! What would you like to watch?`:'That was fun. What would you like to watch now?');
+}
+async function quiz(){
+  const qs=[...QUIZ].sort(()=>Math.random()-.5).slice(0,5);let right=0;
+  await scene('Ring That Bell is on, and you can play along from the couch.','Skip the opening',async()=>{await wait(2500);await theme(3);cheer(0,.6);await line('host','Welcome to Ring That Bell! I am Skip Sunday. Five questions, no pressure, and everybody goes home happy!');await wait(300)});
+  if(canTalk())speechSynthesis.cancel();
+  const ask=(n,lead)=>{
+    if(n===5){pass(30);S.energy=clamp(S.energy+4,0,100);cheer();save();tvMenu(`${lead} You got ${right} out of 5! ${right===5?'Skip Sunday says you should be on the show.':right>2?'The crowd loves you.':'Skip Sunday says it is all in good fun.'} What would you like to watch now?`);return}
+    const[q,a]=qs[n],mix=[...a].sort(()=>Math.random()-.5),out=()=>tvMenu('You change the channel. What else is on?');
+    show(`${lead} Question ${n+1}. ${q}`.trim(),[...mix.map(x=>({t:x,f:()=>{const ok=x===a[0];if(ok){right++;bell(0,1047,.14,0);bell(.25,1319,.12,0);cheer(.4,.4)}else buzz();ask(n+1,ok?'Ring that bell! That is right.':`Oh, so close! The answer is: ${a[0]}.`)}})),{t:'Change the channel',f:out}],{q:false,back:out});
+  };ask(0,'');
+}
+
 // ---------- what is new, and noticing a newer version ----------
 // For every update: raise VER here and in the game-version line at the top of the page, and add a line to NEWS
-const VER=30,NEWS=[
+const VER=31,NEWS=[
+ [31,'January 2, 2027','Every home has a television now! Watch the news, a cooking show, a mystery in six parts, a cartoon, and a game show that you can play along with. The radio plays at home, too. Press U to change it.'+(LIVE?' You can also find real radio stations. At home, choose Heat, air, windows and radio, and then Find a real radio station.':'')],
  [30,'January 1, 2027','You can adopt children and pets, drive a truck from city to city, take a boat trip in every city, and go fishing right from the town menu. There is a mailbox at home, and every holiday has a celebration and a present. From now on, the game will tell you when something is new.'],
  [20,'December 31, 2026','Restaurants, a diner and drive-up windows. A job agency with new jobs. Car windows, heat, air and a radio. W is the windows, F is the fan, C is heat and air, and U is the radio.']];
 const sawNews=()=>{prefs.seen=VER;store.set(PREF,prefs)};
