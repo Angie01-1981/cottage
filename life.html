@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="game-version" content="30">
 <title>Cedar Bend life simulator</title>
 <meta name="claude:search" content="Cedar Bend is a menu-driven audio life simulator that starts in a small modern river town. The player works as a gas station cashier, pump attendant, taxi or rideshare driver, buys a car and travels by highway, plane, train or bus to real cities from Sacramento and Fort Bragg to Chicago and Detroit, fishes from a dock, shops, saves money at a bank, cooks, eats, sleeps and pays rent. Made for screen readers, keyboard and touch, with generated spatial sound and an illustrated scene of each place. Also called an audio game, life sim or town sim.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -655,7 +656,7 @@ const PLACES={
 function here(msg){
   mood=null;muffle(false);
   if(S.place!=='market'&&cartKeys().length){cart={};S.news.push('You left your cart behind at the market, so you were not charged for it.')}
-  bigRig=false;famDay();checkHolidays();checkMail();const p=PLACES[S.place],away=unpack_();msg=[msg||p.look()+(S.place==='home'?famLook():'')+(!p.indoor&&S.place!=='caves'&&wx()==='rainy'?' It is raining.':'')+away,...S.news].join(' ');S.news=[];save();ambience();
+  bigRig=false;famDay();if(newer_&&!told_){told_=true;S.news.push(READY+' To get it, choose Settings, saving and help, and then Get the new version. Your game is saved first.')}checkHolidays();checkMail();const p=PLACES[S.place],away=unpack_();msg=[msg||p.look()+(S.place==='home'?famLook():'')+(!p.indoor&&S.place!=='caves'&&wx()==='rainy'?' It is raining.':'')+away,...S.news].join(' ');S.news=[];save();ambience();
   const own=p.menu();if(S.place===hub()){own.unshift(...holidayMenu(false));own.push(...holidayMenu(true))}if(S.place==='home'){own.splice(S.mail.length?1:own.length,0,mailItem());if(everyone().length)own.splice(1,0,{t:`Spend time with ${S.kids.length?'your family':S.pets.length>1?'your pets':S.pets[0].n}`,f:()=>family_()})}
   const walk=p.city?[]:[{t:carHere()?'Drive somewhere':'Walk somewhere',f:walkMenu}];
   show(msg,[...own,...walk,...(S.place==='street'?leaseItem():[]),{t:'Eat or drink',f:eatMenu},{t:'Use your phone',f:phone_},{t:'Check yourself and your pack',f:pack},{t:'Settings, saving and help',f:options}],{free:true});
@@ -1902,9 +1903,9 @@ function pack(){show(status()+' '+packText(),[...(S.fish.length?[{t:'List my fis
 function options(m){
   const vol=(k,d)=>{prefs[k]=clamp(prefs[k]+d,0,10);store.set(PREF,prefs);if(ctx){sfx.gain.value=prefs.sfx/10;setAmb()}FX.good();say(`${k==='sfx'?'Sound effects':'Background sounds'} ${prefs[k]*10} percent.`)};
   const b=()=>S?here():title();
-  show(typeof m==='string'?m:`Settings, saving and help. ${savedWhere()}`,[
+  show(typeof m==='string'?m:`Settings, saving and help. ${savedWhere()}`,[...newItem(),
     {t:'Sound effects louder',f:()=>vol('sfx',1)},{t:'Sound effects quieter',f:()=>vol('sfx',-1)},{t:'Background sounds louder',f:()=>vol('amb',1)},{t:'Background sounds quieter',f:()=>vol('amb',-1)},{t:prefs.chat?'Passengers like to talk. Make them quiet':'Passengers are quiet. Let them talk',f:()=>{prefs.chat=!prefs.chat;store.set(PREF,prefs);FX.good();options(prefs.chat?'Passengers will talk with you on some rides.':'Passengers will ride quietly.')}},
-    ...(S?[{t:'Copy a backup code',f:copyCode}]:[]),{t:'Load from a backup code',f:loadCode},...(S?[{t:'About your character',f:()=>aboutYou()}]:[]),{t:'Learn the road sounds',f:roadSounds},{t:'How to play',f:help},...(S?[{t:'Delete a saved game',f:()=>{save();S=null;deleteMenu()}}]:[]),...(S?[{t:'Save and leave the game',f:()=>{const ok=save();S=null;title(ok?'Your game is saved. See you next time.':'This browser would not save the game. Use a backup code next time.')}}]:[]),{t:'Back',f:b}],{q:false,back:b});
+    ...(S?[{t:'Copy a backup code',f:copyCode}]:[]),{t:'Load from a backup code',f:loadCode},...(S?[{t:'About your character',f:()=>aboutYou()}]:[]),{t:'Learn the road sounds',f:roadSounds},{t:'How to play',f:help},{t:'What is new in the game',f:whatsNew},...(S?[{t:'Delete a saved game',f:()=>{save();S=null;deleteMenu()}}]:[]),...(S?[{t:'Save and leave the game',f:()=>{const ok=save();S=null;title(ok?'Your game is saved. See you next time.':'This browser would not save the game. Use a backup code next time.')}}]:[]),{t:'Back',f:b}],{q:false,back:b});
 }
 const pack64=o=>btoa(unescape(encodeURIComponent(JSON.stringify(o))));
 async function copyCode(){
@@ -2016,12 +2017,37 @@ function sureDelete(d){
 const savedWhere=()=>cloud.state==='on'?'Your game saves by itself, on this device and in your Claude account.':'Your game saves by itself on this device.';
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&S)push()});
 
+// ---------- what is new, and noticing a newer version ----------
+// For every update: raise VER here and in the game-version line at the top of the page, and add a line to NEWS
+const VER=30,NEWS=[
+ [30,'January 1, 2027','You can adopt children and pets, drive a truck from city to city, take a boat trip in every city, and go fishing right from the town menu. There is a mailbox at home, and every holiday has a celebration and a present. From now on, the game will tell you when something is new.'],
+ [20,'December 31, 2026','Restaurants, a diner and drive-up windows. A job agency with new jobs. Car windows, heat, air and a radio. W is the windows, F is the fan, C is heat and air, and U is the radio.']];
+const sawNews=()=>{prefs.seen=VER;store.set(PREF,prefs)};
+// Said once after an update, on the way into a saved game
+function newsFirst(go){
+  if(prefs.seen>=VER)return go();const a=NEWS.filter((x,i)=>prefs.seen?x[0]>prefs.seen:!i),on=()=>{sawNews();go()};
+  show(`The game has been updated! Here is what is new. ${a.map(x=>x[2]).join(' ')} You can read this again under Settings, saving and help.`,[{t:'Go to my game',f:on}],{back:on});
+}
+function whatsNew(){const b=()=>options();show(`What is new. ${NEWS.map(x=>`${x[1]}: ${x[2]}`).join(' ')}`,[{t:'Back',f:b}],{back:b})}
+let newer_=false,told_=false,checked=0;
+const READY='A new version of the game is ready.';
+// Copies on a web site look for a newer copy of themselves. Only the first lines are read, so it stays small
+async function checkVersion(){
+  if(window.claude||!/^https?:$/.test(location.protocol)||newer_||Date.now()-checked<6e5)return;checked=Date.now();
+  try{const c=new AbortController(),r=await fetch(location.pathname,{cache:'no-store',headers:{Range:'bytes=0-1500'},signal:c.signal});if(!r.ok)return;
+    const q=r.body.getReader(),d=new TextDecoder();let t='';while(t.length<1500){const x=await q.read();if(x.done)break;t+=d.decode(x.value,{stream:true})}c.abort();
+    const v=+(/name="game-version" content="(\d+)"/.exec(t)||[])[1];if(!(v>VER))return;newer_=true;if(onTitle){title(READY+' Choose Get the new version. Your saved game will still be here.',true);say(lastSaid)}}catch(e){}
+}
+async function getNew(){if(S)save();say('Getting the new version. One moment.');try{await(await fetch(location.pathname,{cache:'reload'})).text()}catch(e){}location.reload()}
+const newItem=()=>newer_?[{t:'Get the new version',f:getNew}]:[];
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkVersion()});setInterval(checkVersion,18e5);
+
 // ---------- title ----------
 let onTitle=false;
 function title(m,nofocus){
-  W=null;const old=best(),prior=before(),load=(d,back)=>()=>{audio();if(back)keepOld(best());cart={},wasHome=false,S=tidy(upgrade(JSON.parse(JSON.stringify(d))));bedKey='';here(`Welcome back, ${S.name}. ${PLACES[S.place].look()}`)};
+  W=null;const old=best(),prior=before(),load=(d,back)=>()=>{audio();if(back)keepOld(best());cart={},wasHome=false,S=tidy(upgrade(JSON.parse(JSON.stringify(d))));bedKey='';newsFirst(()=>here(`Welcome back, ${S.name}. ${PLACES[S.place].look()}`))};
   const day_=d=>Math.floor(d.t/1440)+1;
-  show(m||'A small-town life, one day at a time.',[...(old?[{t:`Continue as ${old.name}, day ${day_(old)}`,f:load(old)}]:[]),{t:'New game',f:()=>{audio();begin(!!old)}},...(prior?[{t:`Go back to an earlier game, ${prior.name}, day ${day_(prior)}`,f:load(prior,true)}]:[]),...(old||prior?[{t:'Delete a saved game',f:()=>{audio();deleteMenu()}}]:[]),{t:'Settings and help',f:()=>{audio();options()}}],{nofocus});
+  show(m||'A small-town life, one day at a time.',[...newItem(),...(old?[{t:`Continue as ${old.name}, day ${day_(old)}`,f:load(old)}]:[]),{t:'New game',f:()=>{audio();begin(!!old)}},...(prior?[{t:`Go back to an earlier game, ${prior.name}, day ${day_(prior)}`,f:load(prior,true)}]:[]),...(old||prior?[{t:'Delete a saved game',f:()=>{audio();deleteMenu()}}]:[]),{t:'Settings and help',f:()=>{audio();options()}}],{nofocus});
   onTitle=true;
   bedKey='';ambience();
 }
@@ -2033,7 +2059,7 @@ function begin(over,was=''){
   const f=field('input','name','Your name');f[1].maxLength=24;f[1].value=was;f[1].onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();next_()}};
   const next_=()=>{const name=$('name').value.trim()||'Neighbor',b=()=>begin(over,name);
     show(`Nice to meet you, ${name}. Are you a woman, a man, or non-binary?`,[...genderList(g=>start(name,g)),{t:'Back',f:b}],{q:false,back:b})};
-  const start=(name,g)=>{keepOld(best());cart={};wasHome=true;S=fresh(name);S.gender=g;S.clothes=[...STARTER];STARTER.forEach(k=>S.wear[WEAR[k].s]=k);bedKey='';
+  const start=(name,g)=>{sawNews();keepOld(best());cart={};wasHome=true;S=fresh(name);S.gender=g;S.clothes=[...STARTER];STARTER.forEach(k=>S.wear[WEAR[k].s]=k);bedKey='';
     here(`Welcome to Cedar Bend, ${S.name}. This is your new apartment. You are wearing ${listing(worn().map(aThing))}. You have $40, a fishing rod and a little food. The gas station is hiring, and the river dock is a good place to fish.`)};
   show(over?'What is your name? Your saved game is kept too, and you can go back to it from the title screen.':'What is your name?',[{t:'Next',f:next_},{t:'Back',f:()=>title()}],{q:false,form:f,back:()=>title()});
 }
@@ -2119,7 +2145,7 @@ function draw(){
   if(p==='lot'){const g=S.stage;art[p]=sky+(S.bluff?sea2+`<path d="M130 330Q150 262 230 256L800 244V330z" fill="${C[3]}"/><path d="M130 330Q150 262 230 256L200 330z" fill="#5b4a48"/>`:hills+'<path d="M0 262H800V330H0z" fill="#8a6a45"/>')+(g>0?'<rect x="250" y="248" width="300" height="22" fill="#b9aea4"/>':'<path d="M250 262v-26M550 262v-26M250 244H550" stroke="#fff" stroke-width="4"/>')+(g>1?`<rect x="262" y="150" width="276" height="98" fill="${g>5?'#f3e6da':'#e3b67a'}"/>`:'')+(g>2?'<path d="M236 154L400 74L564 154z" fill="#b3261e"/>':'')+(g>3?win(284,176,48,36)+win(468,176,48,36)+'<rect x="376" y="178" width="48" height="70" fill="#2d6f7c"/><circle cx="414" cy="214" r="4" fill="#f0c35b"/>':'')+(g>4?'<path d="M470 96v-34h26v48z" fill="#8b5d66"/>':'')+(g<6?'<path d="M600 262h110l-8-14H608zM606 246h98l-8-14h-82z" fill="#e3b67a"/>':'')}
   $('pic').innerHTML=`<svg viewBox="0 0 800 330" preserveAspectRatio="xMidYMax slice">${art[p]}</svg>`;
 }
-const boot=d=>{const h=kept(mend(d?.S));if(h&&newer(mend(store.get(KEY)),h)===h)store.set(KEY,h);title(undefined,true);connect()};
+const boot=d=>{const h=kept(mend(d?.S));if(h&&newer(mend(store.get(KEY)),h)===h)store.set(KEY,h);title(undefined,true);connect();checkVersion()};
 const hot=window.claude?.hot;hot?.ready?hot.ready(boot):boot(hot?.data);
 }
 </script>
