@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="game-version" content="31">
+<meta name="game-version" content="32">
 <title>Cedar Bend life simulator</title>
 <meta name="claude:search" content="Cedar Bend is a menu-driven audio life simulator that starts in a small modern river town. The player works as a gas station cashier, pump attendant, taxi or rideshare driver, buys a car and travels by highway, plane, train or bus to real cities from Sacramento and Fort Bragg to Chicago and Detroit, fishes from a dock, shops, saves money at a bank, cooks, eats, sleeps and pays rent. Made for screen readers, keyboard and touch, with generated spatial sound and an illustrated scene of each place. Also called an audio game, life sim or town sim.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -413,11 +413,11 @@ function cabin(){
 function breeze(f,g,wob=0,rate=.1){const s=ctx.createBufferSource(),b=ctx.createBiquadFilter(),v=ctx.createGain();s.buffer=noiseBuf;s.loop=true;b.type='bandpass';b.Q.value=.5;b.frequency.value=f;const t=ctx.currentTime;v.gain.setValueAtTime(0,t);v.gain.linearRampToValueAtTime(g,t+.5);s.connect(b);b.connect(v);v.connect(cabG);s.start(0,Math.random()*2);blowing.push(s);
   if(wob){const l=ctx.createOscillator(),lg=ctx.createGain();l.frequency.value=rate;lg.gain.value=wob;l.connect(lg);lg.connect(v.gain);l.start();blowing.push(l)}}
 // The radio makes up its own music, one bar at a time, so there is nothing to download
-const BAR=2.4;let radioG=null;
+const BAR=2.4;let radioG=null;const tuneLevel=()=>.55*((prefs.rad??4)/5)**1.3;
 function hushRadio(){if(radioG){const g=radioG;g.gain.setTargetAtTime(0,ctx.currentTime,.08);setTimeout(()=>g.disconnect(),600);radioG=null}}
 const CHORDS_=st=>st>0&&st<STATIONS.length;
 function playBar(){
-  if(!ctx||ctx.state!=='running'||document.hidden||!S)return;const st=comfort().radio;if(!CHORDS_(st))return;if(!radioG){radioG=ctx.createGain();radioG.gain.value=.55;radioG.connect(cabG)}
+  if(!ctx||ctx.state!=='running'||document.hidden||!S)return;const st=comfort().radio;if(!CHORDS_(st))return;if(!radioG){radioG=ctx.createGain();radioG.gain.value=tuneLevel();radioG.connect(cabG)}
   const bus=radioG,n=radioBar++,note=(b,s)=>b*2**(s/12),chords=[null,[0,-3,5,7],[0,5,0,7],[0,0,5,7],[2,7,0,-3],[0,5,-3,5]][st],c=chords[n%4],root=[0,262,196,220,233,247][st],minor=st===4?(n%4===0||n%4===3):(n%4===1&&(st===1||st===5)),tri=[0,minor?3:4,7],B=BAR/8;
   const P=(at,d,f,g,k='triangle',lp=2600)=>T(at,d,{k,f,g,lp,bus,a:.008}),K=(at,o)=>N(at,o.d||.05,{...o,bus}),scale=[0,2,4,7,9,12,14],mel=()=>note(root*2,scale[Math.floor(R(0,7))]);
   if(st===1){tri.concat(12).forEach((s,i)=>{P(i*B,1.4,note(root/2,c+s),.09,'sine');P((i+4)*B,1.2,note(root/2,c+(s+7)%19),.06,'sine')});for(let i=0;i<4;i++)if(Math.random()<.6)P(i*2*B,1.3,mel(),.1,'sine')}
@@ -436,7 +436,7 @@ function control(k){
   const home=S.place==='home'&&!inCar&&!mood;if(!inMyCar()&&!home)return'That works in your car or at home.';
   const m=CONTROLS[k]();cabin();return m;
 }
-const comfortItems=(again)=>{const c=comfort(),car=inMyCar(),it=(t,k)=>({t,f:()=>again(control(k))});return[it(car?(S.cab.win?'Roll the windows up':'Roll the windows down'):(S.win?'Close the window':'Open the window'),'w'),it(`Fan is ${FAN[c.fan]}. Change it`,'f'),it(`Heat and air: ${AIR_[c.mode]}. Change it`,'c'),it(`Radio: ${radioName(c.radio)}. Change it`,'u')]};
+const comfortItems=(again)=>{const c=comfort(),car=inMyCar(),it=(t,k)=>({t,f:()=>again(control(k))});return[it(car?(S.cab.win?'Roll the windows up':'Roll the windows down'):(S.win?'Close the window':'Open the window'),'w'),it(`Fan is ${FAN[c.fan]}. Change it`,'f'),it(`Heat and air: ${AIR_[c.mode]}. Change it`,'c'),it(`Radio: ${radioName(c.radio)}. Change it`,'u'),...(c.radio?volItems(again):[])]};
 let carOpen=false;
 // Arriving waits while someone is still in the car controls, so the menu never vanishes under them
 const doneWithControls=async()=>{while(carOpen&&!skipping)await wait(300)};
@@ -1945,7 +1945,7 @@ function roadSounds(){
     one('Bumps in the road',()=>{for(let i=0;i<4;i++)FX.bump(i*1.1,R(.6,1))},'Little dips you feel while driving.'),one('Rumble strip',()=>FX.rumble(),'You hear this if you drive on the highway while you are sleepy.'),{t:'Back',f:b}],{q:false,back:b});
 }
 function help(){
-  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a job agency, places to eat, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. B goes back from any menu that has a Back choice. Your mailbox is at home, and holiday celebrations show up downtown, or on Main Street in Cedar Bend. If you miss one, it waits for you. In a car or truck, H honks the horn. In your car, W rolls the windows up and down, F changes the fan, C switches between heat and air conditioning, and U changes the radio station. W, F, C and U work at home, too. Every home has a television. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, wash up in the bathroom at home, eat, sleep, and pay the rent once a week. The bank keeps your savings, can pay the rent for you, and gives home loans with no interest. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run from Sacramento all the way to Detroit, and buses run between all the cities, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Some passengers like to talk, and a friendly answer earns a little extra tip. You can make them quiet in the settings. Your game saves by itself. To start over for good, choose Delete a saved game in the settings or on the title screen.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
+  show('Everything in the game is a menu. On a touch screen, swipe through the buttons and double tap. On a phone with a Bluetooth keyboard, double tap the Bluetooth keyboard box at the bottom of the screen first. On a keyboard, use the arrow keys and press Enter. Up and left go back, down and right go forward. Shift plus Enter does the main thing where you are, such as casting your line at the water. Every city has a gas station, a market, a bank, a job agency, places to eat, a mall, a hardware store, a cab and auto shop, a place to fish and woods to gather in. Your phone, on the P key, has messages, banking, maps, weather, music and sound memories. To build a house, buy land at the hardware store, then gather or buy supplies. There is a free place to find ice near Twin Falls. Escape goes back, or skips a scene. S tells how you are, M money, T time, I what is in your pack, and R repeats the last message. B goes back from any menu that has a Back choice. Your mailbox is at home, and holiday celebrations show up downtown, or on Main Street in Cedar Bend. If you miss one, it waits for you. In a car or truck, H honks the horn. In your car, W rolls the windows up and down, F changes the fan, C switches between heat and air conditioning, and U changes the radio station. W, F, C and U work at home, too. Comma makes the radio quieter, and period makes it louder. Every home has a television. At the market, choose an item, then how many you want, and check out when your cart is ready. Groceries are put away by themselves when you get home. Work for money, wash up in the bathroom at home, eat, sleep, and pay the rent once a week. The bank keeps your savings, can pay the rent for you, and gives home loans with no interest. Drive a taxi from the cab and auto shop until you can buy your own car. Then you can drive for rideshare and take the highway to real cities. Planes leave from the bigger cities, trains run from Sacramento all the way to Detroit, and buses run between all the cities, so you can travel without a car too. Choose Go home in any city to get all the way back to your apartment, or choose Move here to live in that city instead. If you fly or ride the train, your car stays parked where you left it. For a ride, listen for where the passenger wants to go, and choose it from the menu. Some passengers like to talk, and a friendly answer earns a little extra tip. You can make them quiet in the settings. Your game saves by itself. To start over for good, choose Delete a saved game in the settings or on the title screen.',[{t:'Back',f:()=>options()}],{q:false,back:()=>options()});
 }
 
 // ---------- saving: on this phone, and a private copy in the player's Claude account ----------
@@ -2025,19 +2025,40 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&S)push()})
 // ---------- real radio stations, in the copy of the game that lives on the web ----------
 // Claude blocks sound from other sites, so there only the game's own music plays
 const LIVE=!window.claude&&/^https?:$/.test(location.protocol);
-let live=null,liveOn='',liveT=0;
+// A station plays one of two ways. Most phones ignore a page that turns a stream down, so there the station is sent
+// through the game's own mixer. A station that does not allow that, or comes out silent, plays the plain way instead.
+let liveOn='',liveEl_=null,liveT=0,mixT=0,plain=null,mixed=null,liveVia='';
 const HUSH='data:audio/wav;base64,UklGRiUAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQEAAACA';
-const liveEl=()=>{if(!live){live=new Audio();live.preload='none';live.onplaying=()=>clearTimeout(liveT);live.onerror=()=>{if(liveOn)liveFail()}}return live};
-// Phones only let a player start sound that began with a tap, so the first tap wakes the radio up
-if(LIVE)for(const k of['click','keydown'])document.addEventListener(k,function wake(){if(!S?.fav?.length||live)return;const a=liveEl();a.src=HUSH;a.play().catch(()=>{})},true);
-function liveFail(){clearTimeout(liveT);const n=liveOn;liveOff();if(S){for(const c of[S.cab,S.house])if(c.radio>=STATIONS.length&&S.fav[c.radio-STATIONS.length]?.n===n)c.radio=0}cabin();if(n)say(`${n} is not answering right now. Try another station.`)}
-function liveOff(){clearTimeout(liveT);liveOn='';if(live){live.pause();live.removeAttribute('src');live.load()}}
-function livePlay(f){if(liveOn===f.n)return;const a=liveEl();clearTimeout(liveT);liveOn='';a.src=f.u;a.volume=clamp(prefs.sfx/10*.6,0,1);liveOn=f.n;a.play().catch(e=>{if(liveOn===f.n&&e.name!=='AbortError')liveFail()});liveT=setTimeout(()=>{if(liveOn===f.n&&a.readyState<3)liveFail()},15000);
+const canVol=(()=>{try{const a=document.createElement('audio');a.volume=.3;return Math.abs(a.volume-.3)<.05}catch(e){return false}})();
+const level=()=>((prefs.rad??4)/10)**1.6;
+const plainEl=()=>{if(!plain){plain=new Audio();plain.preload='none';wire(plain,'plain')}return plain};
+function mixEl(){if(!mixed&&ctx){const a=new Audio();a.preload='none';a.crossOrigin='anonymous';wire(a,'mix');const s=ctx.createMediaElementSource(a),g=ctx.createGain(),n=ctx.createAnalyser();n.fftSize=2048;s.connect(n);n.connect(g);g.connect(ctx.destination);mixed={a,g,n}}return mixed}
+function wire(a,via){a.onplaying=()=>{if(liveEl_===a&&liveOn){clearTimeout(liveT);if(via==='mix')listenIn()}};a.onerror=()=>{if(liveEl_===a&&liveOn)via==='mix'?goPlain():liveFail()}}
+// Phones only let a player start sound that began with a tap, so the first tap wakes both players up
+let awake=false;
+function wakeRadio(){if(awake)return;awake=true;const a=plainEl(),m=canVol?null:mixEl();for(const x of[a,m?.a])if(x){x.src=HUSH;x.play().catch(()=>{})}}
+if(LIVE)for(const k of['click','keydown'])document.addEventListener(k,()=>{if(S?.fav?.length&&ctx)wakeRadio()},true);
+let liveF=null;
+function liveFail(){const n=liveOn;liveOff();if(S){for(const c of[S.cab,S.house])if(c.radio>=STATIONS.length&&S.fav[c.radio-STATIONS.length]?.n===n)c.radio=0}cabin();if(n)say(`${n} is not answering right now. Try another station.`)}
+const quiet_=a=>{if(a){a.pause();a.removeAttribute('src');a.load()}};
+function liveOff(){clearTimeout(liveT);clearTimeout(mixT);liveOn='';liveEl_=null;quiet_(plain);quiet_(mixed?.a)}
+function startOn(a,via){liveVia=via;liveEl_=a;const f=liveF;a.src=f.u;setLevel();a.play().catch(e=>{if(liveEl_===a&&liveOn===f.n&&e.name!=='AbortError')via==='mix'?goPlain():liveFail()});clearTimeout(liveT);liveT=setTimeout(()=>{if(liveEl_===a&&liveOn===f.n&&a.readyState<3)via==='mix'?goPlain():liveFail()},via==='mix'?9000:15000)}
+function goPlain(){clearTimeout(mixT);quiet_(mixed?.a);liveF.p=true;startOn(plainEl(),'plain')}
+// If a few seconds go by without any sound in the mixer, use the plain way
+function listenIn(n=0){clearTimeout(mixT);mixT=setTimeout(()=>{if(liveVia!=='mix'||!liveOn)return;if(ctx.state!=='running')return listenIn(n);const b=new Float32Array(2048);mixed.n.getFloatTimeDomainData(b);if(b.some(v=>Math.abs(v)>1e-5))return;n>7?goPlain():listenIn(n+1)},600)}
+function setLevel(){if(canVol&&plain)plain.volume=clamp(level(),0,1);if(mixed)mixed.g.gain.value=level();if(radioG)radioG.gain.value=tuneLevel()}
+function livePlay(f){if(liveOn===f.n)return;liveOff();wakeRadio();liveF=f;liveOn=f.n;const m=canVol||f.p||/\.m3u8/i.test(f.u)?null:mixEl();m?startOn(m.a,'mix'):startOn(plainEl(),'plain');
   if(f.id)ask_('/json/url/'+encodeURIComponent(f.id)).catch(()=>{})}
+function radioVolume(d){
+  const v=clamp((prefs.rad??4)+d,0,10);prefs.rad=v;store.set(PREF,prefs);setLevel();
+  if(liveOn&&!canVol&&liveVia==='plain')return'This station does not let the game change its volume on this phone. Use the volume buttons on the phone instead.';
+  return v?`Radio volume ${v*10} percent.`:'Radio volume zero.';
+}
+const volItems=redo=>[{t:'Radio louder',f:()=>redo(radioVolume(1))},{t:'Radio quieter',f:()=>redo(radioVolume(-1))}];
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(liveOn)liveOff()}else if(S){cabKey='';cabin()}});
 // The free Radio Browser directory. If one of its computers is busy, try the next
 async function ask_(path){let err;for(const h of['all','de1','fi1','de2']){try{const r=await fetch(`https://${h}.api.radio-browser.info${path}`,{signal:AbortSignal.timeout?.(8000)});if(r.ok)return await r.json()}catch(e){err=e}}throw err||Error('no answer')}
-const hlsOk=()=>!!liveEl().canPlayType('application/vnd.apple.mpegurl');
+const hlsOk=()=>!!plainEl().canPlayType('application/vnd.apple.mpegurl');
 async function findStations(qs){
   const got=await Promise.allSettled(qs.map(q=>ask_('/json/stations/search?'+new URLSearchParams({...q,hidebroken:'true',is_https:'true',order:'clickcount',reverse:'true',limit:'30'})))),seen=new Set(),out=[];
   if(got.every(g=>g.status==='rejected'))throw Error('no answer');
@@ -2066,8 +2087,8 @@ async function stationList(title_,qs,back,extra=[]){
   list(l.length?`${title_}. ${count(l.length,'station','stations')}. Choose one to listen.`:`${title_}. Nothing turned up. Try a different spelling, or just the call letters.`);
 }
 function tryStation(s,list,back){
-  liveOff();livePlay(s);const b=()=>{liveOff();cabKey='';cabin();list()},have=S.fav.some(f=>f.u===s.u);
-  show(`Tuning in ${s.n}. It can take a few seconds.`,[...(have?[]:[{t:'Keep this station on your radio',f:()=>{if(S.fav.length>=8){say('Your radio holds eight stations. Take one off first.');return}S.fav.push({n:s.n,u:s.u,id:s.id});comfort().radio=STATIONS.length+S.fav.length-1;save();cabKey='';cabin();FX.good();show(`${s.n} is on your radio now, in the car and at home. Press U to change stations.`,[{t:'Find another station',f:()=>radioFinder(back)},{t:'Done',f:back}],{q:false,back})}}]),{t:'Back to the list',f:b}],{q:false,back:b});
+  livePlay(s);const b=()=>{liveOff();cabKey='';cabin();list()},have=S.fav.some(f=>f.u===s.u);
+  show(`Tuning in ${s.n}. It can take a few seconds.`,[...(have?[]:[{t:'Keep this station on your radio',f:()=>{if(S.fav.length>=8){say('Your radio holds eight stations. Take one off first.');return}S.fav.push({n:s.n,u:s.u,id:s.id});comfort().radio=STATIONS.length+S.fav.length-1;save();cabKey='';cabin();FX.good();show(`${s.n} is on your radio now, in the car and at home. Press U to change stations.`,[{t:'Find another station',f:()=>radioFinder(back)},{t:'Done',f:back}],{q:false,back})}}]),...volItems(say),{t:'Back to the list',f:b}],{q:false,back:b});
 }
 function dropStation(back){const b=()=>radioFinder(back);show('Which station would you like to take off?',[...S.fav.map((f,i)=>({t:f.n,f:()=>{S.fav.splice(i,1);S.cab.radio=S.house.radio=0;save();cabin();FX.click();S.fav.length?dropStation(back):b()}})),{t:'Back',f:b}],{q:false,back:b})}
 const radioName=r=>r<STATIONS.length?STATIONS[r]:S.fav[r-STATIONS.length]?.n||'Off';
@@ -2163,7 +2184,8 @@ async function quiz(){
 
 // ---------- what is new, and noticing a newer version ----------
 // For every update: raise VER here and in the game-version line at the top of the page, and add a line to NEWS
-const VER=31,NEWS=[
+const VER=32,NEWS=[
+ [32,'January 2, 2027','The radio has its own volume now. Press comma for quieter and period for louder, or use Radio louder and Radio quieter in the menus. It also starts out quieter than before.'],
  [31,'January 2, 2027','Every home has a television now! Watch the news, a cooking show, a mystery in six parts, a cartoon, and a game show that you can play along with. The radio plays at home, too. Press U to change it.'+(LIVE?' You can also find real radio stations. At home, choose Heat, air, windows and radio, and then Find a real radio station.':'')],
  [30,'January 1, 2027','You can adopt children and pets, drive a truck from city to city, take a boat trip in every city, and go fishing right from the town menu. There is a mailbox at home, and every holiday has a celebration and a present. From now on, the game will tell you when something is new.'],
  [20,'December 31, 2026','Restaurants, a diner and drive-up windows. A job agency with new jobs. Car windows, heat, air and a radio. W is the windows, F is the fan, C is heat and air, and U is the radio.']];
@@ -2235,6 +2257,7 @@ addEventListener('keydown',e=>{
   if(k==='r'){say(lastSaid);return}if(!S)return;
   if(k==='b'&&back&&back!==skip){e.preventDefault();audio();back();return}
   if(k==='h'&&inMyCar()){e.preventDefault();audio();honk();return}
+  if(!typing&&(k===','||k==='.')&&(inMyCar()||S.place==='home')){e.preventDefault();audio();const was=lastSaid;say(radioVolume(k==='.'?1:-1));lastSaid=was;return}
   if(!typing&&'wfcu'.includes(k)&&k.length===1){e.preventDefault();audio();const was=lastSaid;say(control(k));if(!scene_())save();lastSaid=was;return}
   const m={s:status,m:purse,t:()=>`${clock()}, ${DAYS[(day()-1)%7]}, day ${day()}.`,i:packText}[k];
   if(m){const keep=lastSaid;say(m());lastSaid=keep}
